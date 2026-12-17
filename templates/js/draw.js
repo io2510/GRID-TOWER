@@ -667,7 +667,7 @@ function drawTitle(ctx) {
 
 function drawPause(ctx) {
   const W = SCREEN_WIDTH, H = SCREEN_HEIGHT, cx = W / 2; ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0, 0, W, H);
-  const pw = 560, ph = 650, px0 = cx - pw / 2, py0 = H / 2 - ph / 2; ctx.fillStyle = "#1a1a2e"; ctx.fillRect(px0, py0, pw, ph);   // [Web版] 音量の行のぶん広げた
+  const pw = 500, ph = 520, px0 = cx - pw / 2, py0 = H / 2 - ph / 2; ctx.fillStyle = "#1a1a2e"; ctx.fillRect(px0, py0, pw, ph);
   ctx.strokeStyle = "#00eeff"; ctx.lineWidth = 3; ctx.strokeRect(px0, py0, pw, ph);
   ctx.fillStyle = "#00eeff"; ctx.font = "bold 48px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText("PAUSE", cx, py0 + 90);
   const btnW = 360, btnH = 65, gap = 20, startY = py0 + 160;
@@ -679,22 +679,6 @@ function drawPause(ctx) {
     ctx.fillStyle = fg; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(label, cx, y0 + btnH / 2 + 9);
     _btnRects[tag] = { x: cx - btnW / 2, y: y0, w: btnW, h: btnH };
   });
-  // [Web版] 音量の調整:「BGM − ■■■■■□□□□□ ＋」「効果音 − ■■■■■□□□□□ ＋」
-  [["BGM", "bgm"], ["効果音", "se"]].forEach(([label, kind], i) => {
-    const y = startY + 4 * (btnH + gap) + 30 + i * 62, lv = SOUND.level(kind);
-    ctx.textAlign = "left"; ctx.fillStyle = "#aaaacc"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(label, px0 + 30, y + 8);
-    const bw = 44, minusX = px0 + 140, plusX = px0 + pw - 30 - bw;
-    for (const [bx, sign, tag] of [[minusX, "−", `btn_vol_${kind}_minus`], [plusX, "＋", `btn_vol_${kind}_plus`]]) {
-      ctx.fillStyle = "#2a2a4a"; ctx.fillRect(bx, y - bw / 2, bw, bw); ctx.strokeStyle = "#00eeff"; ctx.lineWidth = 1; ctx.strokeRect(bx, y - bw / 2, bw, bw);
-      ctx.fillStyle = "#ffffff"; ctx.font = "bold 26px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText(sign, bx + bw / 2, y + 9);
-      _btnRects[tag] = { x: bx, y: y - bw / 2, w: bw, h: bw };
-    }
-    const barX0 = minusX + bw + 16, cell = (plusX - 16 - barX0) / SOUND.LEVEL_MAX;
-    for (let k = 0; k < SOUND.LEVEL_MAX; k++) {
-      ctx.fillStyle = k < lv ? "#00eeff" : "#333355"; ctx.fillRect(barX0 + k * cell + 2, y - 14, cell - 4, 28);
-    }
-  });
-  ctx.textAlign = "center";
 }
 
 function drawGameover(ctx, score, floorReached) {
