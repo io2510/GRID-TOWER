@@ -6,7 +6,11 @@
 const B = root.B100, AI = root.B100AI;
 
 const SCREEN_W = 1920, SCREEN_H = 1080;
-const CELL_PX = 40, NEXT_PANEL_W = 180, NEXT_PANEL_GAP = 30, SIDE_GAP = 100, BOARD_TOP = 40;
+const CELL_PX = 40, NEXT_PANEL_W = 180, NEXT_PANEL_GAP = 30, SIDE_GAP = 100, BOARD_TOP = 60;   // [本家89] 40→60(画面下の文字をやめた分、上下の余白をそろえた)
+// [本家93/94] 自機の色(boss100f_data.py と同じ)・[本家98] 背景のマス目は点線
+const PLAYER_AVATAR_FILL = "#00ff88", PLAYER_AVATAR_OUTLINE = "#005522", PLAYER_AVATAR_OUTLINE_W = 2;
+const BOSS_AVATAR_FILL = "#ffcc33", BOSS_AVATAR_OUTLINE = "#ffffff", BOSS_AVATAR_OUTLINE_W = 3;
+const GRID_LINE_COLOR = "#333333", GRID_LINE_DASH = [8, 10];
 const COUNTDOWN_SECONDS = 5, ASSUMED_FPS = 60, START_HOLD_FRAMES = 30, RESULT_HOLD_FRAMES = 120;
 const FONT = "'DotGothic16', sans-serif";
 const GENOME_LABEL = "boss100f_trained_genome_v8";
@@ -119,66 +123,46 @@ class Battle100F {
   playerHp() { return this.player ? this.player.avatar.hp : 0; }
 
   // ---------- 描画 ----------
-  draw(ctx) {
+  // view(演出側 fx_100f.js が渡す。描画だけ):
+  //   rows[name]      … 表示用の盤面(行が消える様子の再生中)。null ならいつもの盤面
+  //   flash[name]     … Map(行番号 → 白さ)  / cellOff[name] … マスと壁を下にずらす量(せり上がり)
+  //   ghostOff[name]  … 影(と、一緒に押し上げられた自機)をずらす量 / avatarOff[name]
+  //   hideAvatar[name]… 自機を描かない(ヒットストップ中)
+  draw(ctx, view = {}) {
     if (!this.active) return;
     ctx.save();
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#111122"; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    this._drawBoard(ctx, this.player);
-    this._drawBoard(ctx, this.cpu);
-
-    ctx.textAlign = "center";
-
-    if (!this.matchStarted) {
-      this.countdownFrame += 1;
-      if (this.countdownFrame >= COUNTDOWN_SECONDS * ASSUMED_FPS + START_HOLD_FRAMES) this.matchStarted = true;
-      return "running";
-    }
-    if (this.result === null) {
-      this.player.update();
-      this.cpu.update();
-      if (this.player.gameOver) this.result = "defeat";
-      else if (this.cpu.gameOver) this.result = "victory";
-      return "running";
-    }
-    this.resultTimer += 1;
-    if (this.resultTimer >= RESULT_HOLD_FRAMES) return this.result;
-    return "running";
-  }
-
-  playerHp() { return this.player ? this.player.avatar.hp : 0; }
-
-  // ---------- 描画 ----------
-  draw(ctx) {
-    if (!this.active) return;
-    ctx.save();
-    ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#111122"; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
-    this._drawBoard(ctx, this.player);
-    this._drawBoard(ctx, this.cpu);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#666688"; ctx.font = `14px ${FONT}`;
-    ctx.fillText("←→:ブロック移動  Q/E:回転  ↓:高速落下  ↑:ハードドロップ   |   A/D:自機移動  Space:ジャンプ  S:しゃがみ   |   ESC:ポーズ", SCREEN_W / 2, SCREEN_H - 22);
-    ctx.fillText("100F BOSS   AI: " + GENOME_LABEL, SCREEN_W / 2, SCREEN_H - 6);
-
-    if (!this.matchStarted) {
-      const remaining = COUNTDOWN_SECONDS - Math.floor(this.countdownFrame / ASSUMED_FPS);
-      ctx.textAlign = "center";
-      if (remaining > 0) { ctx.fillStyle = "#ffff00"; ctx.font = `bold 120px ${FONT}`; ctx.fillText(String(remaining), SCREEN_W / 2, SCREEN_H / 2 + 40); }
-      else { ctx.fillStyle = "#00ff88"; ctx.font = `bold 90px ${FONT}`; ctx.fillText("START!", SCREEN_W / 2, SCREEN_H / 2 + 30); }
-    }
-    if (this.result !== null) {
-      ctx.textAlign = "center";
-      ctx.fillStyle = this.result === "victory" ? "#ffdd00" : "#ff4444";
-      ctx.font = `bold 100px ${FONT}`;
-      ctx.fillText(this.result === "victory" ? "VICTORY!" : "DEFEAT...", SCREEN_W / 2, SCREEN_H / 2 + 35);
-    }
+    this._drawBoard(ctx, this.player, view);
+    this._drawBoard(ctx, this.cpu, view);
     ctx.restore();
   }
 
-  _drawBoard(ctx, b) {
+  // カウントダウン・決着の文字(演出より手前に描くため、別に呼ぶ。本家 [100])
+  drawTexts(ctx, showResult = true) {
+    if (!this.active) return;
+    if (!this.matchStarted) {
+      const remaining = COUNTDOWN_SECONDS - Math.floor(this.countdownFrame / ASSUMED_FPS);
+      if (remaining > 0) TK.text(SCREEN_W / 2, SCREEN_H / 2, { text: String(remaining), fill: "#ffff00", font: ["Arial", 120, "bold"] });
+      else TK.text(SCREEN_W / 2, SCREEN_H / 2, { text: "START!", fill: "#00ff88", font: ["Arial", 90, "bold"] });
+    }
+    if (this.result !== null && showResult) {
+      TK.text(SCREEN_W / 2, SCREEN_H / 2, { text: this.result === "victory" ? "VICTORY!" : "DEFEAT...", fill: this.result === "victory" ? "#ffdd00" : "#ff4444", font: ["Arial", 100, "bold"] });
+    }
+  }
+
+  _drawBoard(ctx, b, view = {}) {
     const cp = b.cellPx, ox = b.originX, oy = b.originY, W = B.MAP_WIDTH, H = B.MAP_HEIGHT;
+    const nm = b.name;
+    const cellOff = (view.cellOff && view.cellOff[nm]) || 0, ghostOff = (view.ghostOff && view.ghostOff[nm]) || 0;
+    const avatarOff = (view.avatarOff && view.avatarOff[nm]) || 0;
+    const rows = (view.rows && view.rows[nm]) || null, flash = (view.flash && view.flash[nm]) || null;
+
+    // [本家98] 背景のマス目(点線)。マスより奥
+    ctx.save(); ctx.strokeStyle = GRID_LINE_COLOR; ctx.lineWidth = 1; ctx.setLineDash(GRID_LINE_DASH); ctx.beginPath();
+    for (let gx = 0; gx <= W; gx++) { ctx.moveTo(ox + gx * cp, oy); ctx.lineTo(ox + gx * cp, oy + H * cp); }
+    for (let gy = 0; gy <= H; gy++) { ctx.moveTo(ox, oy + gy * cp); ctx.lineTo(ox + W * cp, oy + gy * cp); }
+    ctx.stroke(); ctx.restore();
 
     // ビーム(帯)。ブロックのあるマスは後から不透明に描かれるので、空きマスにだけ見える。
     for (const beam of b.activeBeams) {
@@ -198,21 +182,20 @@ class Battle100F {
       }
     }
 
-    // マス目
+    // マス(空のマスは枠を描かない。下の点線のマス目を見せる)
     ctx.lineWidth = 1;
     for (let gy = 0; gy < H; gy++) {
-      const row = b.blockMap[gy];
+      const amount = flash ? flash.get(gy) : undefined;
       for (let gx = 0; gx < W; gx++) {
-        const x0 = ox + gx * cp, y0 = oy + gy * cp, cell = row[gx];
-        if (cell) {
-          ctx.fillStyle = cell.color; ctx.fillRect(x0, y0, cp, cp);
-          ctx.strokeStyle = cell.outline; ctx.strokeRect(x0 + 0.5, y0 + 0.5, cp - 1, cp - 1);
-        } else {
-          ctx.strokeStyle = "#222222"; ctx.strokeRect(x0 + 0.5, y0 + 0.5, cp - 1, cp - 1);
-        }
+        const x0 = ox + gx * cp, y0 = oy + gy * cp + cellOff;
+        let fill, outline;
+        if (rows) { const c = rows[gy][gx]; if (!c) continue; fill = c[0]; outline = c[1]; }
+        else { const c = b.blockMap[gy][gx]; if (!c) continue; fill = c.color; outline = c.outline; }
+        if (amount !== undefined) [fill, outline] = FX.flashCellColors(fill, outline, amount);
+        ctx.fillStyle = fill; ctx.fillRect(x0, y0, cp, cp);
+        ctx.strokeStyle = outline; ctx.strokeRect(x0 + 0.5, y0 + 0.5, cp - 1, cp - 1);
       }
     }
-    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, W * cp, H * cp);
 
     // 壁の赤い斜線
     if (b.leftWall || b.rightWall) {
@@ -220,7 +203,7 @@ class Battle100F {
       for (let gy = 0; gy < H; gy++) {
         for (let gx = 0; gx < W; gx++) {
           if (gx < b.leftWall || gx >= W - b.rightWall) {
-            const x0 = ox + gx * cp, y0 = oy + gy * cp;
+            const x0 = ox + gx * cp, y0 = oy + gy * cp + cellOff;
             ctx.moveTo(x0, y0); ctx.lineTo(x0 + cp, y0 + cp);
           }
         }
@@ -228,7 +211,7 @@ class Battle100F {
       ctx.stroke();
     }
 
-    // ゴースト・現在の駒
+    // ゴースト・現在の駒(駒はせり上がっても位置が変わらないのでずらさない。影は盤面と一緒にずらす)
     if (b.cur) {
       const ghost = b.getGhostCells();
       if (ghost.length) {
@@ -237,7 +220,7 @@ class Battle100F {
         ctx.lineWidth = 2;
         for (const [gx, gy] of ghost) {
           if (curSet.has(gx + "," + gy)) continue;
-          const x0 = ox + gx * cp, y0 = oy + gy * cp;
+          const x0 = ox + gx * cp, y0 = oy + gy * cp + ghostOff;
           ctx.fillStyle = gf; ctx.fillRect(x0 + 2, y0 + 2, cp - 4, cp - 4);
           ctx.strokeStyle = go; ctx.strokeRect(x0 + 2, y0 + 2, cp - 4, cp - 4);
         }
@@ -252,30 +235,34 @@ class Battle100F {
         }
       }
     }
+    if (view.afterPiece) view.afterPiece(b);   // [本家90] レアブロックの光(落下中の駒の直後)
 
-    // 自機
+    // 盤面の下にはみ出した分は、背景色で隠す(下から滑り込んでくるように見せる)
+    const maxOff = Math.max(cellOff, ghostOff);
+    if (maxOff > 0) { ctx.fillStyle = "#111122"; ctx.fillRect(ox - 2, oy + H * cp + 2, W * cp + 4, maxOff + 2); }
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(ox, oy, W * cp, H * cp);
+
+    // 自機([本家93] ボスは金色+白い縁。無敵中は点滅)
     const av = b.avatar;
-    if (!(av.invincible > 0 && Math.floor(av.invincible / 6) % 2 === 0)) {
-      const x0 = ox + av.x - B.P_HALF_W, y0 = oy + av.y - av.halfH;
-      // プレイヤーは本編と同じ見た目(lightgreen+白枠)。CPUは区別のため別色。
-      ctx.fillStyle = b.isCpu ? "#ffaa55" : "lightgreen"; ctx.fillRect(x0, y0, B.P_HALF_W * 2, av.halfH * 2);
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, B.P_HALF_W * 2 - 1, av.halfH * 2 - 1);
+    if (!(view.hideAvatar && view.hideAvatar[nm]) && !(av.invincible > 0 && Math.floor(av.invincible / 6) % 2 === 0)) {
+      const x0 = ox + av.x - B.P_HALF_W, y0 = oy + av.y - av.halfH + avatarOff;
+      TK.rect(x0, y0, x0 + B.P_HALF_W * 2, y0 + av.halfH * 2, b.isCpu
+        ? { fill: BOSS_AVATAR_FILL, outline: BOSS_AVATAR_OUTLINE, width: BOSS_AVATAR_OUTLINE_W }
+        : { fill: PLAYER_AVATAR_FILL, outline: PLAYER_AVATAR_OUTLINE, width: PLAYER_AVATAR_OUTLINE_W });
     }
 
-    // HUD
+    // HUD(本家と同じ文字・位置)
     const label = b.isCpu ? "CPU" : "PLAYER";
     const status = b.gameOver ? "  GAME OVER" : "";
     const combo = b.comboCount >= 2 ? `   ${b.comboCount} COMBO` : "";
     const hearts = "♥".repeat(av.hp) + "♡".repeat(Math.max(0, B.AVATAR_MAX_HP - av.hp));
-    ctx.textAlign = "left"; ctx.fillStyle = b.gameOver ? "#ff5555" : "#ffffff"; ctx.font = `bold 18px ${FONT}`;
-    ctx.fillText(`${label}   SCORE:${b.score}   LINES:${b.linesClearedTotal}${combo}  HP:${hearts}${status}`, ox, oy - 12);
+    TK.text(ox, oy - 30, { anchor: "w", text: `${label}   SCORE:${b.score}   LINES:${b.linesClearedTotal}${combo}  HP:${hearts}${status}`, fill: b.gameOver ? "#ff5555" : "#ffffff", font: ["Arial", 14, "bold"] });
 
     // NEXT
     const nx0 = ox + W * cp + b.nextPanelGap, panelW = b.nextPanelW, panelH = cp * 5;
     ctx.strokeStyle = "#555577"; ctx.lineWidth = 2; ctx.strokeRect(nx0, oy, panelW, panelH);
     const centerX = nx0 + Math.floor(panelW / 2);
-    ctx.textAlign = "center"; ctx.fillStyle = "#aaaaaa"; ctx.font = `bold 20px ${FONT}`;
-    ctx.fillText("NEXT", centerX, oy + 30);
+    TK.text(centerX, oy + 24, { text: "NEXT", fill: "#aaaaaa", font: ["Arial", 16, "bold"] });
     const shape = b.nextData.shape, cs = b.nextCellSize;
     let minDx = Infinity, minDy = Infinity, maxDx = -Infinity, maxDy = -Infinity;
     for (const [dx, dy] of shape) { minDx = Math.min(minDx, dx); minDy = Math.min(minDy, dy); maxDx = Math.max(maxDx, dx); maxDy = Math.max(maxDy, dy); }

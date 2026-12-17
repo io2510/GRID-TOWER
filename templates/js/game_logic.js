@@ -47,7 +47,7 @@ function getBeamCycle(floor) {
 // 90F特有の化学反応で複数の駒が同時に落ちる演出と相まって、素のテーブル値(最速)だとかなり速く感じるため。
 function resolveFallInterval(floor, isFast) {
   let base = isFast ? BLOCK_FALL_INTERVAL_FAST : getFallInterval(floor);
-  if (bossSys.isBoss90Context()) base = getFallInterval(50);
+  if (bossSys.isBoss90Context() && !isFast) base = getFallInterval(50);   // [本家100] ↓を押している間は90Fでも速く落とす
   return bossSys.getAdjustedFallInterval(base);
 }
 
@@ -100,6 +100,11 @@ const SWIRSteps = SWIRL_STEPS;
 // シーン管理
 // ============================================================
 let scene = "title";
+// [本家99] エンドロールに出すプレイの記録(数えるだけ。ゲームの動きには使わない)。
+// 新しくゲームを始めたとき(resetGame)だけ0に戻す(ロードで再開しても、そのプレイの続きとして数え続ける)。
+// チュートリアルとポーズ中は数えない。time は秒(ゲームのステップ数 ÷ GAME_FPS = 実際の時間)。
+function newRunStats() { return { time: 0, hits: 0, lines: 0, blocks: 0, maxCombo: 0, jumps: 0, continues: 0, bossTimes: {}, bossEnter: null, b100Sec: 0 }; }
+let runStats = newRunStats();
 let prevScene = "game";
 let _btnRects = {};
 let globalFrameCount = 0; // 【50F追加分】位相を保つための通しフレームカウンタ
@@ -295,6 +300,7 @@ function lockBlock(state, fb) {
   const mapValue = fb.shapeId * 1000 + state.nextSerial;
   for (const [gx,gy] of fb.getCells()) { if (gx >= 0 && gx < MAP_WIDTH && gy >= 0 && gy < MAP_HEIGHT) { state.blockMap[gy][gx] = mapValue; state.attrMap[gy][gx] = fb.attribute; } }
   state.nextSerial += 1;
+  if (scene !== "tutorial") runStats.blocks += 1;   // [本家99] 置いたブロックの数(記録だけ)
 }
 
 function checkLineClear(state, countCombo = true) {
@@ -303,6 +309,7 @@ function checkLineClear(state, countCombo = true) {
     if (!state.blockMap[y].includes(0) && !existingRows.has(y) && !state.blockMap[y].includes(9999)) newFullRows.push(y);
   }
   if (newFullRows.length === 0) return;
+  if (scene !== "tutorial") runStats.lines += newFullRows.length;   // [本家99] 消したライン数(記録だけ)
   if (countCombo) {
     let lines = newFullRows.length;
     if (scene === "boss_50f") {
@@ -316,7 +323,7 @@ function checkLineClear(state, countCombo = true) {
       state.comboEverActivated = true; state.pendingComboBlocks += lines;
       if (!bossSys.isBossActive) {
         let prevBonus = Math.floor(prevCount / 4), newBonus = Math.floor(state.comboCount / 4);
-        if (newBonus > prevBonus) { state.floor += (newBonus - prevBonus); capFloorAtBoss(state); }
+        if (newBonus > prevBonus) { state.floor += (newBonus - prevBonus); FX.onComboFloorUp(); /* [演出] 背景の数字をフラッシュして「+1F」 */ capFloorAtBoss(state); }
       }
     }
   }
@@ -326,8 +333,20 @@ function checkLineClear(state, countCombo = true) {
 function enqueueNewFullRows(state) {
   const existingRows = new Set(state.lineClearQueue);
   for (let y = MAP_HEIGHT - 1; y >= 0; y--) {
-    if (!state.blockMap[y].includes(0) && !existingRows.has(y)) state.lineClearQueue.push(y);
+    if (!state.blockMap[y].includes(0) && !existingRows.has(y) && !state.blockMap[y].includes(9999)) state.lineClearQueue.push(y);   // [本家] 20Fのゴールの行は消さない
   }
+}
+
+// [演出用] 盤面のマスが画面に描かれている塗り色(空マスは null)。drawGame の盤面描画と同じ順で色を決める。読むだけ
+function cellDisplayFill(state, x, y) {
+  const val = state.blockMap[y][x];
+  if (val < 1) return null;
+  if (val === 9999) return "#ffff33";
+  if (is_fixed_terrain(val)) return "gray";
+  const vis = getBlockVisual(state.attrMap[y][x]);
+  if (vis) return vis.fill;
+  const c = BLOCK_COLOR_MAP[Math.floor(val / 1000)];
+  return c ? c.fill : "#888888";
 }
 
 function processLineClearQueue(state) {
@@ -335,6 +354,10 @@ function processLineClearQueue(state) {
   state.lineClearTimer += 1; if (state.lineClearTimer < LINE_CLEAR_INTERVAL) return;
   state.lineClearTimer = 0; let row = state.lineClearQueue.shift();
   if (state.blockMap[row].includes(0)) { enqueueNewFullRows(state); return; }
+
+  // [演出] 行を詰める前に、その行のマスの色で破片を飛ばす(盤面には触れない)
+  const rowColors = []; for (let x = 0; x < MAP_WIDTH; x++) rowColors.push(cellDisplayFill(state, x, row));
+  FX.onRowCleared(row, rowColors, GRID_SIZE, GAME_LEFT, GAME_TOP);
 
   if (bossSys.isBoss60Upward()) {
     for (let ty = row; ty < MAP_HEIGHT - 1; ty++) state.blockMap[ty] = [...state.blockMap[ty + 1]];
@@ -351,23 +374,14 @@ function processLineClearQueue(state) {
 
   if (bossSys.isBoss60Context()) {
     let res = bossSys.onBoss60LineCleared(1);
-    if (res === "victory") {
-      bossSys.isBossActive = false; bossSys.boss60Cleared = true; scene = "game"; player.hp = MAX_HP;
-      teleportPlayer(player); player.invincible = INVINCIBLE_FRAMES; beam.phase = "wait"; beam.timer = 0;
-      bossSys.restorePreviousMap(state); state.floor = 61; state.floorLines = 0; state.notifiedFloor = 61;
-      flushLineClearQueue(state, false);
-      return;
-    }
+    if (res === "victory") { requestBossVictory(61, 60); return; }
+    FX.onBossHit(FX.rowOrigins(row, rowColors, GRID_SIZE, GAME_LEFT, GAME_TOP), bossPortraitRect());   // [演出] 消えた行からブロックがボスへ飛ぶ
   }
 
   if (bossSys.isBossActive && scene === "boss_10f") {
     bossSys.bossHp -= 1;
-    if (bossSys.bossHp <= 0) {
-      bossSys.isBossActive = false; scene = "game"; player.hp = MAX_HP; teleportPlayer(player);
-      player.invincible = INVINCIBLE_FRAMES; beam.phase = "wait"; beam.timer = 0;
-      bossSys.restorePreviousMap(state); bossSys.cursedBeamActive = true; state.floor = 11; state.notifiedFloor = 11;
-      flushLineClearQueue(state, false);
-    }
+    if (bossSys.bossHp <= 0) requestBossVictory(11, 10);
+    else FX.onBossHit(FX.rowOrigins(row, rowColors, GRID_SIZE, GAME_LEFT, GAME_TOP), bossPortraitRect());   // [演出]
   } else if (bossSys.isBossActive && scene === "boss_50f") {
     // 【50Fボス専用追加分】ライン消去時の進行判定割り込み
     _flush_line_clear_queue_50f();
@@ -390,18 +404,18 @@ function _flush_line_clear_queue_50f() {
     let fid = bossSys.getForcedSpawnShapeId();
     if (fid) fb.spawnBlockForced(fid);
     flushLineClearQueue(state, false);
+    FX.onBossHit(FX.burstOrigins((GAME_LEFT + GAME_RIGHT) / 2, (GAME_TOP + GAME_BOTTOM) / 2, "#66ddff"), bossPortraitRect());   // [演出]
   } else if (res === "victory") {
-    bossSys.isBossActive = false; bossSys.boss50Cleared = true; scene = "game"; player.hp = MAX_HP;
-    teleportPlayer(player); player.invincible = INVINCIBLE_FRAMES; bossSys.restorePreviousMap(state);
-    state.floor = 51; state.floorLines = 0; state.notifiedFloor = 51; flushLineClearQueue(state, false);
-    // 【50Fボス専用】クリア時、50F専用コンボプールを破棄し通常フロアのコンボブロック状態に戻す
-    state.boss50ComboCount = 0; state.boss50ComboBlocks = 0; state.boss50PendingComboBlocks = 0; state.boss50ComboTimer = 0; state.boss50ComboEverActivated = false;
+    requestBossVictory(51, 50);
   }
 }
 
 function tryDropBlocksByOne(state, blockIds, blockCache, extraBlockedCells = null) {
   let settledIds = new Set();
-  for (let blockId of Array.from(blockIds).sort((a, b) => a - b)) {
+  // [本家] 盤面の下にあるブロック(最下段が大きい方)から先に落とす。同じ段なら番号順。
+  // 上下に連なったブロック(コンボブロックの山など)が、同じ回にまとめて1マス落ちる
+  const bottomY = (bid) => { const c = blockCache[bid]; return c && c.length ? Math.max(...c.map(([, cy]) => cy)) : -1; };
+  for (let blockId of Array.from(blockIds).sort((a, b) => (bottomY(b) - bottomY(a)) || (a - b))) {
     if (blockId === 9999 || is_fixed_terrain(blockId)) { settledIds.add(blockId); continue; }
     let cells = blockCache[blockId];
     if (!cells || cells.length === 0) { settledIds.add(blockId); continue; }
@@ -513,14 +527,56 @@ function useComboBlock(state, fb) {
   }
 }
 
-function teleportPlayer(p) { p.x = Math.floor((GAME_LEFT + GAME_RIGHT) / 2); p.y = GAME_TOP + 100; p.vy = 0; p.isGrounded = false; p.prevHalfH = P_HALF_H; }
+function teleportPlayer(p) {
+  p.x = Math.floor((GAME_LEFT + GAME_RIGHT) / 2);
+  p.y = bossSys.isBoss60UpwardActive() ? GAME_BOTTOM - 100 : GAME_TOP + 100;   // [本家] 60Fの上向き重力中は下から
+  p.vy = 0; p.isGrounded = false; p.prevHalfH = P_HALF_H;
+}
+// 本家 is_solid_map: 置かれたブロックだけを見る(落下中のブロックは見ない)
+function isSolidMap(state, gx, gy) {
+  if (gx < 0 || gx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT) return false;
+  const val = state.blockMap[gy][gx];
+  if (val === 9999 || val === SPIKE_ID) return false;
+  if (val >= 1 && isPassableAttr(state.attrMap[gy][gx])) return false;
+  return val >= 1;
+}
+// [本家85] ボス戦の開始位置: 盤面の中央。ブロックと重なるときは、重ならなくなるまで1マスずつ上へ
+function teleportPlayerBossStart(p, state) {
+  p.x = Math.floor((GAME_LEFT + GAME_RIGHT) / 2);
+  p.y = Math.floor((GAME_TOP + GAME_BOTTOM) / 2);
+  const lx = Math.trunc((p.x - (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE);
+  const rx = Math.trunc((p.x + (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE);
+  while (p.y - P_HALF_H > GAME_TOP + GRID_SIZE) {
+    const topGy = Math.trunc((p.y - (P_HALF_H - 1) - GAME_TOP) / GRID_SIZE);
+    const bottomGy = Math.trunc((p.y + (P_HALF_H - 1) - GAME_TOP) / GRID_SIZE);
+    let hit = false;
+    for (let gy = topGy; gy <= bottomGy && !hit; gy++) for (const gx of [lx, rx]) if (isSolidMap(state, gx, gy)) { hit = true; break; }
+    if (!hit) break;
+    p.y -= GRID_SIZE;
+  }
+  p.vy = 0; p.isGrounded = false; p.prevHalfH = P_HALF_H;
+}
 function teleportPlayerBoss20(p) { p.x = GAME_LEFT + 8 * GRID_SIZE; p.y = GAME_BOTTOM - P_HALF_H; p.vy = 0; p.isGrounded = false; p.prevHalfH = P_HALF_H; }
 
 function teleportPlayerBoss80(p) { [p.x, p.y] = bossSys.getBoss80SpawnPosition(); p.vy = 0; p.isGrounded = false; p.prevHalfH = P_HALF_H; }
 
+// [本家98] ライフが尽きた: スローモーションを始め、終わったらゲームオーバーにする(main.js の gameStep で切り替える)
+let deathPending = false;
+function startDeath() {
+  if (deathPending) return;   // 2回目以降は何もしない
+  deathPending = true;
+  FX.startSlowmo();
+}
+
 function applyPlayerDamage(p) {
+  if (FX.victoryPending()) return;   // [本家79] 撃破演出中は被弾しない
+  runStats.hits += 1;   // [本家92] 被弾回数(GAME CLEARに出す)
+  // [演出] ワープする前の位置を覚えて、ヒットストップを始める(判定・HP処理は従来どおり)。失うハートの形も渡す
+  const maxHpShown = displayMaxHpNow(), lost = Math.max(0, Math.ceil(p.hp) - 1);
+  const hc = hpHeartPositions(maxHpShown)[Math.min(lost, maxHpShown - 1)];
+  FX.onPlayerHit(p.x, p.y, P_HALF_W, p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H, heartPoints(hc[0], hc[1], HP_HEART_SIZE), hc);
   p.hp = Math.max(0, p.hp - 1); p.invincible = INVINCIBLE_FRAMES;
-  if (p.hp <= 0) scene = "gameover";
+  if (p.hp <= 0) startDeath();   // [本家98] すぐにゲームオーバーにせず、スローモーションを見せてから
   else if (scene === "boss_80f") teleportPlayerBoss80(p);
   else if (scene === "boss_20f" || scene === "boss_40f") teleportPlayerBoss20(p);
   else teleportPlayer(p);
@@ -574,16 +630,29 @@ function updateSandGravity(state) {
 }
 
 function updateBoss90BlockReactions(state, fb) {
-  updateGrassReactions(state); updateWaterReactions(state); updateIceReactions(state); updateIronReactions(state);
-  updateMagneticIron(state); updateDarkReactions(state); updateAttributeReactions(state, fb);
+  // [本家81] 反応の処理は今まで通り同じ順に全部行う。演出用に、反応1つごとの盤面を写し取っておく
+  const reactions = [updateGrassReactions, updateWaterReactions, updateIceReactions, updateIronReactions,
+    updateMagneticIron, updateDarkReactions, (st) => updateAttributeReactions(st, fb)];
+  const snapshot = () => [state.blockMap.map(r => r.slice()), state.attrMap.map(r => r.slice())];
+  const same = (a, b) => a[0].every((r, y) => r.every((v, x) => v === b[0][y][x])) && a[1].every((r, y) => r.every((v, x) => v === b[1][y][x]));
+  const before = snapshot(), steps = [];
+  let prev = before;
+  for (const react of reactions) {
+    react(state);
+    const cur = snapshot();
+    if (!same(cur, prev)) { steps.push(cur); prev = cur; }
+  }
+  if (steps.length) FX.onReactionSteps(before, steps, attrLabelInfo, GRID_SIZE, GAME_LEFT, GAME_TOP);
   markUnsupportedBlocksForGravity(state);
 }
 
 // 属性のダメージ(炎の継続ダメージ等)。通常ヒットと違い無敵時間は付与しない
 function applyBoss90AttributeDamage(player, amount, stunFrames) {
+  if (FX.victoryPending()) return;   // [本家79] 撃破演出中は被弾しない
+  FX.onAttributeDamage(amount);   // [演出] 赤い光を弱めに(ヒットストップなし)
   player.hp = Math.max(0, player.hp - amount);
   if (stunFrames > 0) player.stunFrames = Math.max(player.stunFrames, stunFrames);
-  if (player.hp <= 0) { player.hp = 0; scene = "gameover"; }
+  if (player.hp <= 0) { player.hp = 0; startDeath(); }   // [本家98]
 }
 
 function updateBoss90AttributeContact(state, player) {
@@ -600,10 +669,13 @@ function updateBoss90AttributeContact(state, player) {
 
 function checkCrush(state, fb, p) {
   if (p.invincible > 0 || !p.isGrounded) return;
+  if (scene === "boss_60f" && bossSys.isBoss60Transition()) return;   // [本家] 水流の切り替え中は判定しない
+  if (scene === "boss_70f") return;   // [本家] 70Fは専用の判定(頭上のブロック)を使う
+  const halfH = p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;   // [本家] しゃがみ中は低い頭の位置で判定
   // 【当たり判定修復】マージン無しだと、斜めブロックが「1マス空けて浮いた」状態で着地した際に
   // プレイヤーの頭のてっぺんがほんの数px掠っただけで押しつぶし判定になってしまうため、
   // 半マス(GRID_SIZE/2)分のマージンを設けて「実際にしっかり重なった」場合のみ反応するようにする。
-  const headGy = Math.floor((p.y - (P_HALF_H - GRID_SIZE / 2) - GAME_TOP) / GRID_SIZE);
+  const headGy = Math.floor((p.y - (halfH - Math.min(GRID_SIZE / 2, halfH / 2)) - GAME_TOP) / GRID_SIZE);   // [Web版] 余白(しゃがみ中は体の半分まで)
   const lx = Math.floor((p.x - (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE);
   const rx = Math.floor((p.x + (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE);
   // 落下ブロックの無いボス(本家 NO_FALLING_BLOCK_SCENES = 20F/40F/80F)では、画面外に残った見えない駒を無視する
@@ -623,11 +695,15 @@ function checkCrush(state, fb, p) {
 
 function checkCrushHarddrop(state, p) {
   if (p.invincible > 0) return;
+  if (scene === "boss_70f") return;   // [本家]
+  const halfH = p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;   // [本家] しゃがみ中の高さ
   const checkXs = [Math.floor((p.x - (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE), Math.floor((p.x + (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE)];
-  const checkYs = [Math.floor((p.y - (P_HALF_H - 2) - GAME_TOP) / GRID_SIZE), Math.floor((p.y + (P_HALF_H - 2) - GAME_TOP) / GRID_SIZE)];
+  const checkYs = [Math.floor((p.y - (halfH - 2) - GAME_TOP) / GRID_SIZE), Math.floor((p.y + (halfH - 2) - GAME_TOP) / GRID_SIZE)];
   for (const cy of checkYs) for (const cx of checkXs) {
     if (cx >= 0 && cx < MAP_WIDTH && cy >= 0 && cy < MAP_HEIGHT && state.blockMap[cy][cx] >= 1 && state.blockMap[cy][cx] !== 9999 && state.blockMap[cy][cx] !== SPIKE_ID) {
       if (isPassableAttr(state.attrMap[cy][cx])) continue;
+      // [本家82] 乗って沈み込んでいる最中の砂ブロックに足が埋まっているだけなら、ダメージにしない(上から落とされた砂は今まで通りダメージ)
+      if (state.sandSink.has(`${cx},${cy}`) && state.attrMap[cy][cx] === ATTR_SAND) continue;
       applyPlayerDamage(p); return;
     }
   }
@@ -640,8 +716,9 @@ function checkCrushHarddrop(state, p) {
 // プレイヤーの重なりを確認する「通過判定」を別途用意する。
 function checkCrushHarddropSweep(state, fb, p) {
   if (p.invincible > 0) return false;
+  const halfH = p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
   const checkXs = [Math.floor((p.x - (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE), Math.floor((p.x + (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE)];
-  const checkYs = [Math.floor((p.y - (P_HALF_H - 2) - GAME_TOP) / GRID_SIZE), Math.floor((p.y + (P_HALF_H - 2) - GAME_TOP) / GRID_SIZE)];
+  const checkYs = [Math.floor((p.y - (halfH - 2) - GAME_TOP) / GRID_SIZE), Math.floor((p.y + (halfH - 2) - GAME_TOP) / GRID_SIZE)];
   const fbCells = new Set(fb.getCells().map(([x, y]) => `${x},${y}`));
   for (const cy of checkYs) for (const cx of checkXs) {
     if (fbCells.has(`${cx},${cy}`)) { applyPlayerDamage(p); return true; }
@@ -662,17 +739,18 @@ function checkBoss20fGoal(state, p) {
 }
 
 function updateBeam(beam, player, forcedCycle = null) {
-  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_60f" || scene === "boss_70f" || scene === "boss_80f" || scene === "boss_90f") { beam.timer = 0; beam.phase = "wait"; return; }
+  // [本家] ここで止めるのは落下ブロックの無い階と70Fだけ(60Fは専用のビーム(360周期)をここで撃つ)
+  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_70f" || scene === "boss_80f") { beam.timer = 0; beam.phase = "wait"; return; }
   const currentCycle = forcedCycle !== null ? forcedCycle : getBeamCycle(state.floor);
   if (currentCycle === Infinity && !bossSys.isBossActive) { beam.timer = 0; beam.phase = "wait"; return; }
   let cycle = (bossSys.isBossActive && !bossSys.cursedBeamActive) ? 600 : currentCycle;
   beam.timer += 1;
   if (beam.phase === "wait" && beam.timer >= cycle - BEAM_WARNING) {
-    beam.phase = "warning"; let pGx = Math.floor((player.x - GAME_LEFT) / GRID_SIZE);
+    beam.phase = "warning"; FX.cue("beam_warn"); let pGx = Math.floor((player.x - GAME_LEFT) / GRID_SIZE);
     beam.col = Math.max(0, Math.min(MAP_WIDTH - BEAM_WIDTH, pGx - Math.floor(BEAM_WIDTH / 2)));
   }
   if (beam.phase === "warning") beam.blinkOn = (Math.floor(beam.timer / 8) % 2 === 0);
-  if (beam.phase === "warning" && beam.timer >= cycle) { beam.phase = "firing"; beam.showTimer = BEAM_SHOW_FRAMES; beam.timer = 0; }
+  if (beam.phase === "warning" && beam.timer >= cycle) { beam.phase = "firing"; beam.showTimer = BEAM_SHOW_FRAMES; beam.timer = 0; FX.onBeamFire(beam.col, BEAM_WIDTH, GRID_SIZE, GAME_LEFT, GAME_TOP, GAME_BOTTOM); }
   if (beam.phase === "firing") {
     beam.showTimer -= 1;
     if (player.invincible === 0) {
@@ -703,6 +781,94 @@ function updateBlockMove(state, fb, bms) {
   bms.holdFrames += 1;
 }
 
+// ---- [本家75] 積み上がりによるゲームオーバー(通常フロアのみ) ----
+// 落下中のブロックが、置かれたブロックと重なっているか。そろって消える予定の行(0を含まない行)は含めない。
+function isBlockOut(state, fb) {
+  if (scene !== "game") return false;
+  for (const [gx, gy] of fb.getCells()) {
+    if (gx >= 0 && gx < MAP_WIDTH && gy >= 0 && gy < MAP_HEIGHT) {
+      const row = state.blockMap[gy];
+      if (row[gx] >= 1 && row.includes(0)) return true;
+    }
+  }
+  return false;
+}
+// 消去待ちの行があるときは判定しない(消えて上の行が下がれば、出現位置が空くことがあるため)
+function checkBlockOut(state, fb) {
+  if (state.lineClearQueue.length) return false;
+  if (isBlockOut(state, fb)) { scene = "gameover"; return true; }
+  return false;
+}
+
+// ---- [本家84] ボス撃破後、プレイヤーが着地するまで落下ブロックを出さない(盤面の外に退避) ----
+const BOSS_CLEAR_INVINCIBLE_FRAMES = 0;   // [本家79] ボス撃破後の無敵時間(以前は INVINCIBLE_FRAMES)
+const SPAWN_HOLD_Y = -10;
+let spawnHoldUntilLanded = false;
+function setSpawnHold(on) {
+  spawnHoldUntilLanded = on;
+  if (on) { fb.y = SPAWN_HOLD_Y; fb.timer = 0; }
+}
+function updateSpawnHold(state, fb, player) {
+  if (!spawnHoldUntilLanded) return;
+  if (scene !== "game") { setSpawnHold(false); return; }
+  if (player.isGrounded) { setSpawnHold(false); fb.spawnBlock(state); }
+}
+// ---- [本家79] ボス撃破: 受付 → 撃破演出 → 撃破処理(bossVictoryTransition) → 崩れて組み直す ----
+let pendingVictory = null;
+const BOSS_NAMES = { 10: "10F BOSS", 20: "20F BOSS", 30: "30F BOSS", 40: "40F BOSS", 50: "50F BOSS", 60: "60F BOSS", 70: "70F BOSS", 80: "80F BOSS", 90: "90F BOSS" };
+// [本家91] ボス突入のカットインで、ボス名のあとに出す「目標」
+const BOSS_GOALS = {
+  10: "列を8本消して ボスを倒せ!", 20: "60秒以内に\n右上のゴールへたどり着け!", 30: "青いマスを全部うめろ!\n赤いマスはうめるな",
+  40: "レーザーをよけて\n60秒生きのびろ!", 50: "降ってくる文字ブロックを\n全部こわせ!", 60: "列を4本消すたびに水流が変わる!\n合計16本消せ",
+  70: "シーソーのバランスを保って\n赤いラインに3秒立て!", 80: "トゲをよけて\n右上のゴールへ!", 90: "化学反応のミッションを\n10回クリアせよ!", 100: "CPUとの対戦に勝て!",
+};
+function bossPortraitRect() { const top = GAME_TOP + 20 + 180 + 40; return [GAME_RIGHT + 80, top, SCREEN_WIDTH - 80, top + 300]; }
+function goalRect(state) {
+  let x0 = 99, y0 = 99, x1 = -1, y1 = -1;
+  for (let y = 0; y < MAP_HEIGHT; y++) for (let x = 0; x < MAP_WIDTH; x++) if (state.blockMap[y][x] === 9999) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  if (x1 < 0) return null;
+  return [GAME_LEFT + x0 * GRID_SIZE, GAME_TOP + y0 * GRID_SIZE, GAME_LEFT + (x1 + 1) * GRID_SIZE, GAME_TOP + (y1 + 1) * GRID_SIZE];
+}
+function attrLabelInfo(attrId) { const d = getAttrDef(attrId) || {}; return [d.name || "?", d.marker_color || "#ffffff"]; }
+// 撃破の受付。撃破処理はすぐには行わず、撃破演出を始める(finisher: 20F・80Fは "stomp"、40Fは "beam")
+function requestBossVictory(nextFloor, bossFloor, finisher = null) {
+  const pad = finisher === "stomp" ? goalRect(state) : null;
+  if (FX.requestVictory(bossPortraitRect(), [player.x, player.y], finisher, pad)) {
+    pendingVictory = { nextFloor, bossFloor };
+    if (runStats.bossEnter !== null) runStats.bossTimes[bossFloor] = runStats.time - runStats.bossEnter;   // [本家99] ボスの撃破タイム(記録だけ)
+  }
+}
+function clearBossFlag(floor) {
+  if (floor === 10) bossSys.cursedBeamActive = true;
+  else if (floor === 20) bossSys.targetReached = true;
+  else if (floor === 30) bossSys.boss30Cleared = true;
+  else if (floor === 40) bossSys.boss40Cleared = true;
+  else if (floor === 50) bossSys.boss50Cleared = true;
+  else if (floor === 60) bossSys.boss60Cleared = true;
+  else if (floor === 70) bossSys.boss70.cleared = true;
+  else if (floor === 80) bossSys.boss80.cleared = true;
+  else if (floor === 90) bossSys.boss90.cleared = true;
+}
+// ボス撃破後の共通処理(撃破フラグ → フロア遷移)。以前は撃破の判定の場所ごとに書いていた
+function bossVictoryTransition(nextFloor, bossFloor) {
+  clearBossFlag(bossFloor);
+  bossSys.isBossActive = false; scene = "game"; player.hp = MAX_HP;
+  teleportPlayer(player); onBossVictoryPlayer(player); beam.phase = "wait"; beam.timer = 0;
+  bossSys.restorePreviousMap(state); state.floor = nextFloor; state.floorLines = 0; state.notifiedFloor = nextFloor;
+  flushLineClearQueue(state, false);
+  if (bossFloor === 50) {   // 【50Fボス専用】50F専用コンボプールを破棄し通常フロアのコンボブロック状態に戻す
+    state.boss50ComboCount = 0; state.boss50ComboBlocks = 0; state.boss50PendingComboBlocks = 0; state.boss50ComboTimer = 0; state.boss50ComboEverActivated = false;
+  }
+  setSpawnHold(true);   // [本家84] ワープ先(上空)で落下ブロックに当たらないよう、着地するまでブロックを出さない
+}
+
+// ボス撃破の共通処理(プレイヤー側): 無敵なし・点滅を戻す・着地まで落下ブロックを出さない
+function onBossVictoryPlayer(player) {
+  player.invincible = BOSS_CLEAR_INVINCIBLE_FRAMES;
+  player.blinkVisible = true;
+  setSpawnHold(true);
+}
+
 function updateFallingBlock(state, fb, isTutorial = false, tutState = null) {
   if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_70f" || scene === "boss_80f") return;
   const isUpward = bossSys.isBoss60UpwardActive();
@@ -710,6 +876,9 @@ function updateFallingBlock(state, fb, isTutorial = false, tutState = null) {
   const interval = resolveFallInterval(state.floor, isFast);
   fb.timer += 1; if (fb.timer < interval) return;
   fb.timer = 0;
+
+  // [本家75] 出現位置がふさがっている間は、ブロックを置かずに止めておく。消え終わっても重なったままならゲームオーバー
+  if (isBlockOut(state, fb)) { checkBlockOut(state, fb); return; }
 
   if (isUpward) {
     if (!checkCollision(state, fb, fb.x, fb.y - 1)) fb.y -= 1;
@@ -733,6 +902,7 @@ function updateFallingBlock(state, fb, isTutorial = false, tutState = null) {
       fb.spawnBlock(state, tutState, false, isTutorial);
     }
     checkLineClear(state, true);
+    checkBlockOut(state, fb);   // [本家75] 積み上がりによるゲームオーバー
     
     // 【50F追加分】固定直後にターゲット消去されたかどうかの通常走査判定
     if (scene === "boss_50f") _flush_line_clear_queue_50f();
@@ -743,7 +913,7 @@ function isSolidAll(state, fb, gx, gy) {
   if (gx < 0 || gx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT) return false;
   if (state.blockMap[gy][gx] === 9999 || state.blockMap[gy][gx] === SPIKE_ID) return false;
   if (state.blockMap[gy][gx] >= 1) return !isPassableAttr(state.attrMap[gy][gx]);
-  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_80f") return false;
+  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_70f" || scene === "boss_80f") return false;   // [本家] 70Fも落下中の駒は足場にしない
   for (const [fx,fy] of fb.getCells()) { if (fx === gx && fy === gy) return true; }
   return false;
 }
@@ -772,6 +942,16 @@ function resolveBoss80PlatformVertical(player, nextY, vy, pHalfH) {
   return [nextY, false];
 }
 
+// [本家] しゃがんでいるプレイヤーが、今立ち上がれるか(足元の位置を変えずに立った時、ブロックと重ならないか)。70F・80Fは常に立てる
+function canStandUp(state, fb, player) {
+  if (scene === "boss_70f" || scene === "boss_80f") return true;
+  const standY = player.y + CROUCH_P_HALF_H - P_HALF_H;
+  const topGy = Math.trunc((standY - (P_HALF_H - 1) - GAME_TOP) / GRID_SIZE), bottomGy = Math.trunc((standY + (P_HALF_H - 1) - GAME_TOP) / GRID_SIZE);
+  const lx = Math.trunc((player.x - (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE), rx = Math.trunc((player.x + (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE);
+  for (let gy = topGy; gy <= bottomGy; gy++) for (let gx = lx; gx <= rx; gx++) if (isSolidAll(state, fb, gx, gy)) return false;
+  return true;
+}
+
 function updatePlayer(state, fb, player) {
   const ks = state.keyStates;
 
@@ -788,7 +968,9 @@ function updatePlayer(state, fb, player) {
   // 闇に触れた後の視界暗転タイマー
   if (player.darknessFrames > 0) player.darknessFrames -= 1;
 
-  const isCrouching = !!ks.s && !isStunned;
+  let isCrouching = !!ks.s && !isStunned;
+  // [本家] 立ち上がろうとした時に頭上にブロックがあれば、しゃがんだままにする
+  if (!isCrouching && player.isCrouching && !canStandUp(state, fb, player)) isCrouching = true;
   player.isCrouching = isCrouching;
   const curPHalfH = isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
   const curMoveSpeed = isCrouching ? CROUCH_MOVE_SPEED : MOVE_SPEED;
@@ -842,7 +1024,7 @@ function updatePlayer(state, fb, player) {
       if (gridY < 0 || gridY >= MAP_HEIGHT) continue;
       if (player.vx < 0 && nextLx >= 0 && nextLx < MAP_WIDTH && state.blockMap[gridY][nextLx] >= 1 && state.blockMap[gridY][nextLx] !== 9999 && state.blockMap[gridY][nextLx] !== SPIKE_ID && !isPassableAttr(state.attrMap[gridY][nextLx])) {
         hittingBlock = true; let targetId = state.blockMap[gridY][nextLx];
-        if (is_fixed_terrain(targetId)) { player.vx = 0; break; }
+        if (is_fixed_terrain(targetId)) { player.vx = 0; player.horizontalVelocity = 0; break; }
         if (!blockCache) blockCache = state.getBlockCache();
         let cells = blockCache[targetId] || [];
         let canPush = !(cells.length && isHeavyAttr(state.attrMap[cells[0][1]][cells[0][0]])) && cells.every(([cx,cy]) => cx - 1 >= 0 && (state.blockMap[cy][cx-1] === 0 || state.blockMap[cy][cx-1] === targetId));
@@ -852,13 +1034,14 @@ function updatePlayer(state, fb, player) {
           if (player.pushTimerL >= PUSH_DELAY) {
             cells.sort((a,b) => a[0]-b[0]).forEach(([cx,cy]) => { state.blockMap[cy][cx-1] = targetId; state.blockMap[cy][cx] = 0; moveAttrCell(state.attrMap, cx, cy, cx - 1, cy); });
             player.pushTimerL = 0; state.pushedBlockIds.add(targetId); state.pushGravityTimer = 0;
-          } else player.vx = 0;
-        } else player.vx = 0;
+            findUnsupportedBlocksAbove(state, cells, targetId).forEach(id => state.pushedBlockIds.add(id));   // [本家] 上に乗った駒も落とす
+          } else { player.vx = 0; player.horizontalVelocity = 0; }
+        } else { player.vx = 0; player.horizontalVelocity = 0; }
         break;
       }
       if (player.vx > 0 && nextRx >= 0 && nextRx < MAP_WIDTH && state.blockMap[gridY][nextRx] >= 1 && state.blockMap[gridY][nextRx] !== 9999 && state.blockMap[gridY][nextRx] !== SPIKE_ID && !isPassableAttr(state.attrMap[gridY][nextRx])) {
         hittingBlock = true; let targetId = state.blockMap[gridY][nextRx];
-        if (is_fixed_terrain(targetId)) { player.vx = 0; break; }
+        if (is_fixed_terrain(targetId)) { player.vx = 0; player.horizontalVelocity = 0; break; }
         if (!blockCache) blockCache = state.getBlockCache();
         let cells = blockCache[targetId] || [];
         let canPush = !(cells.length && isHeavyAttr(state.attrMap[cells[0][1]][cells[0][0]])) && cells.every(([cx,cy]) => cx + 1 < MAP_WIDTH && (state.blockMap[cy][cx+1] === 0 || state.blockMap[cy][cx+1] === targetId));
@@ -868,8 +1051,9 @@ function updatePlayer(state, fb, player) {
           if (player.pushTimerR >= PUSH_DELAY) {
             cells.sort((a,b) => b[0]-a[0]).forEach(([cx,cy]) => { state.blockMap[cy][cx+1] = targetId; state.blockMap[cy][cx] = 0; moveAttrCell(state.attrMap, cx, cy, cx + 1, cy); });
             player.pushTimerR = 0; state.pushedBlockIds.add(targetId); state.pushGravityTimer = 0;
-          } else player.vx = 0;
-        } else player.vx = 0;
+            findUnsupportedBlocksAbove(state, cells, targetId).forEach(id => state.pushedBlockIds.add(id));   // [本家] 上に乗った駒も落とす
+          } else { player.vx = 0; player.horizontalVelocity = 0; }
+        } else { player.vx = 0; player.horizontalVelocity = 0; }
         break;
       }
     }
@@ -977,21 +1161,13 @@ function updatePlayer(state, fb, player) {
   }
 
   // 20F
-  if (scene === "boss_20f" && checkBoss20fGoal(state, player)) {
-    bossSys.isBossActive = false; bossSys.targetReached = true; scene = "game"; player.hp = MAX_HP;
-    teleportPlayer(player); player.invincible = INVINCIBLE_FRAMES; bossSys.restorePreviousMap(state);
-    state.floor = 21; state.floorLines = 0; state.notifiedFloor = 21; flushLineClearQueue(state, false);
-  }
+  if (scene === "boss_20f" && checkBoss20fGoal(state, player)) requestBossVictory(21, 20, "stomp");
 
   // 80F: トゲ接触(足場生成+ダメージ)・ゴール判定。衝突解決の直後に行う
   if (scene === "boss_80f") {
     const r80 = bossSys.updateBoss80Logic(state, player);
     if (r80 === "damage") applyPlayerDamage(player);
-    else if (r80 === "victory") {
-      bossSys.isBossActive = false; scene = "game"; player.hp = MAX_HP;
-      teleportPlayer(player); player.invincible = INVINCIBLE_FRAMES; bossSys.restorePreviousMap(state);
-      state.floor = 81; state.floorLines = 0; state.notifiedFloor = 81; flushLineClearQueue(state, false);
-    }
+    else if (r80 === "victory") requestBossVictory(81, 80, "stomp");
   }
 
   if (player.invincible > 0) { player.invincible -= 1; player.blinkVisible = (Math.floor(player.invincible / 6) % 2 === 0); }

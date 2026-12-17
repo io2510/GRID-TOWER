@@ -622,7 +622,8 @@ class BossManager {
     if (this.bossTimer <= 0) return "clear";
     this.boss40Timer -= 1;
     
-    const WARN_F = 90, FIRE_F = 60, CYCLE_F = WARN_F + FIRE_F;
+    const WARN_F = 60, FIRE_F = 60,   // [本家] 予告は60フレーム
+      CYCLE_F = WARN_F + FIRE_F;
     if (this.boss40Step === 0) {
       if (this.boss40Timer > 0) {
         this.boss40LaserPhase = "none"; this.boss40ActiveCols = []; this.boss40ActiveRows = [];
@@ -657,6 +658,7 @@ class BossManager {
     else if (this.boss40Step === 8) { this.boss40ActiveCols = []; this.boss40ActiveRows = [16,17,18,19,20,21,22,23,24]; }
     else if (this.boss40Step === 9) { this.boss40ActiveCols = [2,5,8,11,14]; this.boss40ActiveRows = [4,9,14,19,24]; }
     else if (this.boss40Step === 10) { this.boss40ActiveCols = [8,9,10,11,12,13,14,15]; this.boss40ActiveRows = []; }
+    else if (this.boss40Step === 11) { this.boss40ActiveCols = [0,1,2,3,4,5,6,7]; this.boss40ActiveRows = []; }   // [本家] 左半分
     else if (this.boss40Step === 12) {
       this.boss40ActiveCols = [4,5,6,7,8,9,10,11];
       this.boss40ActiveRows = [6,7,8,9,10,11,12,13,14,15,16,17];

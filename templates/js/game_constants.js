@@ -29,7 +29,7 @@ const LINES_PER_FLOOR          = 1;
 const MAX_HP                   = 5;
 const INVINCIBLE_FRAMES         = 180;
 
-const BEAM_CYCLE       = 600;
+const BEAM_CYCLE       = 1800;   // [本家] チュートリアルのビームの周期(本家 game_constants.BEAM_CYCLE)
 const BEAM_WARNING     = 120;
 const BEAM_WIDTH       = 3;
 const BEAM_SHOW_FRAMES = 90;

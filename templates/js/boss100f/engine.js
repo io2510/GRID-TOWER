@@ -27,7 +27,7 @@ const WALL_CELL_STYLE = { color: "#3a0000", outline: "#ff3333", is_garbage: true
 const TETRIS_BONUS_GARBAGE_LINES = 1;
 const BACK_TO_BACK_BONUS_GARBAGE_LINES = 2;
 const SZ_SPIN_BEAM_COUNT = 3;
-const BEAM_WIDTH = 3, BEAM_WARNING_FRAMES = 90, BEAM_FIRE_FRAMES = 90, BEAM_STRIKE_INTERVAL = 200;
+const BEAM_WIDTH = 3, BEAM_WARNING_FRAMES = 90, BEAM_FIRE_FRAMES = 40 /* [本家88] 90→40 */, BEAM_STRIKE_INTERVAL = 200;
 const RARE_LINE_BEAM_COUNT = 3, RARE_LINE_BEAM_FIRE_FRAMES = 24;
 const PIECE_AI_LOOKAHEAD_EXTRA = 0;
 const MOVE_INITIAL_DELAY = 12, MOVE_REPEAT_DELAY = 4, FALL_INTERVAL_FAST = 2, FALL_INTERVAL_NORMAL_DEFAULT = 24;
@@ -162,10 +162,34 @@ class Avatar {
   }
 
   _teleport() {
-    this.x = (MAP_WIDTH * this.board.cellPx) / 2;
-    this.y = TELEPORT_TOP_OFFSET;
+    // [本家88] ワープ先がブロックの中にならないよう、空いている場所を探す
+    [this.x, this.y] = this._findSafePosition();
     this.vy = 0.0;
     this.isGrounded = false;
+  }
+
+  _findSafePosition() {
+    // [本家88] 「中央・上から100px」を最優先。埋まっていたら上の段から、中央に近い列から空きを探す
+    const cellPx = this.board.cellPx;
+    const cx = (MAP_WIDTH * cellPx) / 2;
+    if (!this._collidesAt(cx, TELEPORT_TOP_OFFSET)) return [cx, TELEPORT_TOP_OFFSET];
+    const centerGx = Math.floor(MAP_WIDTH / 2);
+    const columns = [];
+    for (let gx = 0; gx < MAP_WIDTH; gx++) columns.push(gx);
+    columns.sort((a, b) => (Math.abs(a - centerGx + 0.5) - Math.abs(b - centerGx + 0.5)) || (a - b));
+    for (let gy = 0; gy < MAP_HEIGHT; gy++) {
+      const y = gy * cellPx + this.halfH + 1;
+      for (const gx of columns) {
+        const x = gx * cellPx + cellPx / 2;
+        if (!this._collidesAt(x, y)) return [x, y];
+      }
+    }
+    return [cx, TELEPORT_TOP_OFFSET];
+  }
+
+  escapeIfEmbedded() {
+    // [本家88] 挟まれた後(ダメージ処理の後)に、まだ埋まっていたら空いている場所へワープ(ダメージは増やさない)
+    if (this._collidesAt(this.x, this.y)) this._teleport();
   }
 
   overlapsCell(gx, gy) {
@@ -195,10 +219,12 @@ class Avatar {
     if (!hitting) { this.pushTimerL = 0; this.pushTimerR = 0; }
     this.hittingBlock = hitting;
 
-    if (this.jumpRequested && this.isGrounded) { this.vy = AVATAR_JUMP_SPEED; this.isGrounded = false; }
+    // [本家88] 本編と同じ順番: ジャンプした最初のフレームは重力を足さない(3マスを越えられる)
+    let jumped = false;
+    if (this.jumpRequested && this.isGrounded) { this.vy = AVATAR_JUMP_SPEED; this.isGrounded = false; jumped = true; }
     this.jumpRequested = false;
 
-    this.vy += AVATAR_GRAVITY;
+    if (!jumped) this.vy += AVATAR_GRAVITY;
     const newY = this.y + this.vy;
     if (this.vy >= 0) {
       if (this._collidesAt(this.x, newY)) {
@@ -390,6 +416,7 @@ class TetrisBoard {
     this.lastClearWasTetris = false;
     this.szSpinStock = 0;
     this.bossPhase = 1;
+    this.fxListener = null;   // [本家88] 演出への通知先(本体の演出が使う。null のときは何もしない)
 
     this.avatar = new Avatar(this, opts.avatarHp);
     this.crouchBeamRules = (opts.crouchBeamRules === undefined || opts.crouchBeamRules === null) ? !this.isCpu : opts.crouchBeamRules;
@@ -422,6 +449,7 @@ class TetrisBoard {
       this.gameOver = true; this.deathCause = "topped_out";
       return;
     }
+    if (this.fxListener && getRareIds().includes(data.shape_id)) this.fxListener("rare_spawn", this, {});   // [本家90] 演出: レアブロックが出た
     if (this.isCpu) this._planCpuActions();
   }
 
@@ -471,7 +499,10 @@ class TetrisBoard {
 
   hardDrop() {
     if (this.cur === null) return;
+    const cells = () => this.cur.shape.map(([dx, dy]) => [this.cur.x + dx, this.cur.y + dy]);
+    const before = cells();
     while (!this._collides(this.cur.shape, this.cur.x, this.cur.y + 1)) this.cur.y += 1;
+    if (this.fxListener) this.fxListener("hard_drop", this, { before, after: cells(), color: this.cur.color });   // [本家90] 演出: 落ちた軌跡と砂ぼこり(読むだけ)
     this._lockAndClear();
   }
 
@@ -616,6 +647,8 @@ class TetrisBoard {
     this._updatePushGravity();
     this._updateBlockGravity();
     this.avatar.update();
+    this._clearRowsIfFull();   // [本家98] 押し出し・重力でそろった行も、その場で消す
+    if (this.gameOver) return;
 
     if (this.isCpu) {
       const think = this.thinkClient.poll();
@@ -771,7 +804,7 @@ class TetrisBoard {
 
   _checkAvatarCrush() {
     for (const [gx, gy] of this._avatarOccupiedCells()) {
-      if (this.blockMap[gy][gx] !== null) { this.avatar.takeDamage("garbage_or_push"); return; }
+      if (this.blockMap[gy][gx] !== null) { this.avatar.takeDamage("garbage_or_push"); this.avatar.escapeIfEmbedded(); /* [本家88] */ return; }
     }
   }
 
@@ -795,54 +828,12 @@ class TetrisBoard {
         locked.push([tx, ty]);
       }
     }
-    if (locked.some(([gx, gy]) => this.avatar.overlapsCell(gx, gy))) this.avatar.takeDamage("self_piece_lock");
+    if (locked.some(([gx, gy]) => this.avatar.overlapsCell(gx, gy))) { this.avatar.takeDamage("self_piece_lock"); this.avatar.escapeIfEmbedded(); /* [本家88] */ }
 
     const szSpin = this._checkSzSpin();
     const isRareBlock = this.cur !== null && getRareIds().includes(this.cur.shape_id);
 
-    const lo = this.leftWall, hi = MAP_WIDTH - this.rightWall;
-    const remaining = this.blockMap.filter(row => { for (let x = lo; x < hi; x++) if (row[x] === null) return true; return false; });
-    const cleared = MAP_HEIGHT - remaining.length;
-    while (remaining.length < MAP_HEIGHT) remaining.unshift(this._makeBlankRow());
-    this.blockMap = remaining;
-
-    if (cleared > 0 && this.pendingGarbage > 0) {
-      const cancel = Math.min(this.pendingGarbage, cleared);
-      this.pendingGarbage -= cancel;
-    }
-
-    if (cleared) {
-      this.score += LINE_SCORE[Math.min(cleared, 4)];
-      this.linesClearedTotal += cleared;
-      if (this.comboTimer <= 0) this.comboCount = 0;
-      this.comboCount += cleared;
-      this.comboTimer = COMBO_BUFFER_FRAMES;
-
-      const isTetris = cleared >= 4;
-      if (isTetris && this.opponent !== null) {
-        const tb = TETRIS_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
-        this.opponent.queueGarbage(tb);
-        this.garbageSentTotal += tb;
-        if (this.lastClearWasTetris) {
-          const b2b = BACK_TO_BACK_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
-          this.opponent.queueGarbage(b2b);
-          this.garbageSentTotal += b2b;
-        }
-      }
-      this.lastClearWasTetris = isTetris;
-
-      if (szSpin) this.szSpinStock += 1;
-      else {
-        if (this.szSpinStock > 0 && this.opponent !== null) {
-          this.opponent.queueBeamStrikes(this.szSpinStock + this._bossPhaseAttackBonus());
-        }
-        this.szSpinStock = 0;
-      }
-
-      if (isRareBlock && this.opponent !== null) {
-        this.opponent.queueRowBeamStrikes(RARE_LINE_BEAM_COUNT + this._bossPhaseAttackBonus());
-      }
-    }
+    this._clearFullRows(szSpin, isRareBlock);   // [本家98] 消す処理を関数に分けた(押し出し・重力でそろった行にも使う)
 
     if (this.bossPhase === bossPhaseAtStart) {
       this.cur = null;
@@ -861,6 +852,7 @@ class TetrisBoard {
   queueGarbage(n) {
     if (n <= 0 || this.gameOver) return;
     this.pendingGarbage += n;
+    if (this.fxListener) this.fxListener("garbage_queued", this, { n });   // [本家88] 演出: おじゃまが予約された
   }
 
   _checkSzSpin() {
@@ -952,6 +944,7 @@ class TetrisBoard {
   addGarbageRows(n) {
     if (n <= 0 || this.gameOver) return;
     this.garbageReceivedTotal += n;
+    if (this.fxListener) this.fxListener("garbage_landed", this, { n });   // [本家88] 演出: せり上がりを滑らかに見せる
     const avatar = this.avatar;
     const wasGrounded = avatar.isGrounded;
 
@@ -969,11 +962,110 @@ class TetrisBoard {
       avatar.y -= n * this.cellPx;
       avatar.y = Math.max(avatar.halfH, avatar.y);
       this._checkAvatarCrush();
+    } else {
+      // [本家86] 空中にいた場合: 下から入り込んだ地面の上に乗せて着地扱いにする(挟まれはダメージ)
+      this._liftAirborneAvatarOutOfGarbage(n);
     }
 
     if (this.cur !== null && this._collides(this.cur.shape, this.cur.x, this.cur.y)) {
       this.gameOver = true; this.deathCause = "garbage_topped_out";
     }
+  }
+
+  _clearFullRows(szSpin = false, isRareBlock = false) {
+    // [本家98] そろった行を消し、得点・コンボ・相殺・攻撃を処理する。消した行数を返す
+    const lo = this.leftWall, hi = MAP_WIDTH - this.rightWall;
+    if (this.fxListener) {   // [本家88] 演出: 消える行とその色・消える前の盤面を知らせる(読むだけ)
+      const rows = [];
+      this.blockMap.forEach((row, gy) => { let full = true; for (let x = lo; x < hi; x++) if (row[x] === null) { full = false; break; } if (full) rows.push([gy, row.map(c => (c && !c.is_wall) ? c.color : null)]); });
+      if (rows.length) {
+        const grid = this.blockMap.map(row => row.map(c => (c ? [c.color, c.outline, !!c.is_wall] : null)));
+        this.fxListener("rows_cleared", this, { rows, grid });
+      }
+    }
+    const remaining = this.blockMap.filter(row => { for (let x = lo; x < hi; x++) if (row[x] === null) return true; return false; });
+    const cleared = MAP_HEIGHT - remaining.length;
+    while (remaining.length < MAP_HEIGHT) remaining.unshift(this._makeBlankRow());
+    this.blockMap = remaining;
+
+    if (cleared > 0 && this.pendingGarbage > 0) {
+      const cancel = Math.min(this.pendingGarbage, cleared);
+      this.pendingGarbage -= cancel;
+    }
+
+    if (cleared) {
+      this.score += LINE_SCORE[Math.min(cleared, 4)];
+      this.linesClearedTotal += cleared;
+      if (this.comboTimer <= 0) this.comboCount = 0;
+      this.comboCount += cleared;
+      this.comboTimer = COMBO_BUFFER_FRAMES;
+
+      const isTetris = cleared >= 4;
+      if (isTetris && this.opponent !== null) {
+        const tb = TETRIS_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
+        this.opponent.queueGarbage(tb);
+        this.garbageSentTotal += tb;
+        if (this.lastClearWasTetris) {
+          const b2b = BACK_TO_BACK_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
+          this.opponent.queueGarbage(b2b);
+          this.garbageSentTotal += b2b;
+        }
+      }
+      this.lastClearWasTetris = isTetris;
+
+      if (szSpin) this.szSpinStock += 1;
+      else {
+        if (this.szSpinStock > 0 && this.opponent !== null) {
+          this.opponent.queueBeamStrikes(this.szSpinStock + this._bossPhaseAttackBonus());
+        }
+        this.szSpinStock = 0;
+      }
+
+      if (isRareBlock && this.opponent !== null) {
+        this.opponent.queueRowBeamStrikes(RARE_LINE_BEAM_COUNT + this._bossPhaseAttackBonus());
+      }
+    }
+    return cleared;
+  }
+
+  _clearRowsIfFull() {
+    // [本家98] 駒を置いたとき以外(押し出し・重力・せり上がり)で行がそろっていたら、その場で消す
+    if (this.gameOver) return 0;
+    const lo = this.leftWall, hi = MAP_WIDTH - this.rightWall;
+    const anyFull = this.blockMap.some(row => { for (let x = lo; x < hi; x++) if (row[x] === null) return false; return true; });
+    if (!anyFull) return 0;
+    const cleared = this._clearFullRows();
+    if (cleared) this._checkAvatarCrush();   // 上の行が下がって自機と重なったら、挟まれと同じ扱い
+    return cleared;
+  }
+
+  _liftAirborneAvatarOutOfGarbage(n) {
+    // [本家86] せり上がりの直後、空中の自機に下から入り込んだブロックの上面へ自機を乗せる
+    const avatar = this.avatar;
+    if (!avatar._collidesAt(avatar.x, avatar.y)) return;
+    const cellPx = this.cellPx, hh = avatar.halfH;
+    const gxMin = Math.max(0, Math.floor((avatar.x - P_HALF_W) / cellPx));
+    const gxMax = Math.min(MAP_WIDTH - 1, Math.floor((avatar.x + P_HALF_W - EPS) / cellPx));
+    const gyMin = Math.max(0, Math.floor((avatar.y - hh) / cellPx));
+    const gyMax = Math.min(MAP_HEIGHT - 1, Math.floor((avatar.y + hh - EPS) / cellPx));
+    let surfaceRow = null;
+    for (let gx = gxMin; gx <= gxMax; gx++) {
+      if (this.blockMap[gyMax][gx] === null) continue;
+      let gy = gyMax;
+      while (gy - 1 >= gyMin && this.blockMap[gy - 1][gx] !== null) gy -= 1;
+      surfaceRow = (surfaceRow === null) ? gy : Math.min(surfaceRow, gy);
+    }
+    if (surfaceRow !== null) {
+      let newY = surfaceRow * cellPx - hh;
+      const lift = avatar.y - newY;
+      newY = Math.max(hh, newY);
+      if (lift > 0 && lift <= n * cellPx + EPS && !avatar._collidesAt(avatar.x, newY)) {
+        avatar.y = newY; avatar.vy = 0.0; avatar.isGrounded = true;
+        return;
+      }
+      if (lift > 0 && lift <= n * cellPx + EPS) avatar.y = newY;
+    }
+    this._checkAvatarCrush();
   }
 
   _resetAndNarrowBoard(newWidth) {

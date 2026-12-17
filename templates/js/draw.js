@@ -1,6 +1,17 @@
 // ============================================================
 // 描画
 // ============================================================
+// [本家77/79] ボスの立ち絵(今は仮の枠)。演出の揺れ・赤い点滅・つぶれ(FX.bossPortraitPose)を反映する
+function drawBossPortrait(ctx) {
+  const [x0, y0, x1, y1] = bossPortraitRect();
+  const [dx, dy, hitT, sx, sy] = FX.bossPortraitPose();
+  const w = (x1 - x0) * sx, h = (y1 - y0) * sy, cx = (x0 + x1) / 2 + dx, baseY = y1 + dy;   // つぶれるときは下辺を基準にする
+  TK.rect(cx - w / 2, baseY - h, cx + w / 2, baseY, { fill: FX.mixColor("#222233", "#ff3333", hitT * 0.8), outline: FX.mixColor("#ff0000", "#ffffff", hitT), width: 2 + 3 * hitT });
+  const bossFile = { boss_10f: "boss10.png", boss_20f: "boss20.png", boss_30f: "boss30.png", boss_40f: "boss40.png", boss_50f: "boss50.png", boss_60f: "boss60.png", boss_70f: "boss70.png", boss_80f: "boss80.png", boss_90f: "boss90.png" }[scene] || "boss_default.png";
+  ctx.fillStyle = "white"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("[ BOSS STANDING IMAGE ]", cx, baseY - h / 2 - 5); ctx.fillText(`(assets/${bossFile})`, cx, baseY - h / 2 + 20);
+}
+
 function drawNextBlock(ctx, state) {
   const ndataSrc = (scene === "boss_70f") ? bossSys.boss70.nextBlockData : state.nextBlockData;
   if (!ndataSrc) return;
@@ -29,14 +40,6 @@ function drawNextBlock(ctx, state) {
   }
   ctx.strokeStyle = "#555555"; ctx.lineWidth = 1; ctx.strokeRect(mapLeftX, areaTop, mapRightX - mapLeftX, areaH);
 
-  if (scene.startsWith("boss_")) {
-    const placeholderTop = areaTop + areaH + 40; ctx.fillStyle = "#222233"; ctx.fillRect(mapLeftX, placeholderTop, mapRightX - mapLeftX, 300);
-    ctx.strokeStyle = "red"; ctx.lineWidth = 2; ctx.strokeRect(mapLeftX, placeholderTop, mapRightX - mapLeftX, 300);
-    ctx.fillStyle = "white"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
-    const bossFileMap = { "boss_10f":"boss10.png", "boss_20f":"boss20.png", "boss_30f":"boss30.png", "boss_40f":"boss40.png", "boss_50f":"boss50.png", "boss_60f":"boss60.png", "boss_70f":"boss70.png", "boss_80f":"boss80.png", "boss_90f":"boss90.png" };
-    let bossFile = bossFileMap[scene] || "boss_default.png";
-    ctx.fillText("[ BOSS STANDING IMAGE ]", mapCenterX, placeholderTop + 145); ctx.fillText(`(assets/${bossFile})`, mapCenterX, placeholderTop + 170);
-  }
 }
 
 // 60F: 水中戦・水流ギミック背景演出
@@ -103,6 +106,38 @@ function drawBoss90Ui(ctx, cx) {
 }
 
 // 端数HP(0.5ダメージ等)対応のハート描画。左から hp ぶんだけ赤く塗る
+// ---- 本家と同じハート(多角形)。被弾の演出(ハートが割れる)と形を合わせる ----
+const HP_HEART_SIZE = 44;
+function heartPoints(cx, cy, size, steps = 32) {
+  const scale = size / 34, pts = [];
+  for (let i = 0; i < steps; i++) {
+    const t = 2 * Math.PI * i / steps;
+    const x = 16 * Math.sin(t) ** 3, y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    pts.push([cx + x * scale, cy - y * scale]);
+  }
+  return pts;
+}
+function displayMaxHpNow() { return scene === "boss_80f" ? BOSS80_MAX_HP : MAX_HP; }
+function hpHeartPositions(displayMaxHp) {
+  const cx = Math.floor((40 + GAME_LEFT - 40) / 2), hpY = GAME_BOTTOM - 120, perRow = 5, rowGap = 45;
+  const rows = Math.ceil(displayMaxHp / perRow), startY = hpY - (rows - 1) * rowGap / 2, out = [];
+  for (let i = 0; i < displayMaxHp; i++) {
+    const row = Math.floor(i / perRow), col = i % perRow, inRow = Math.min(perRow, displayMaxHp - row * perRow);
+    out.push([cx - (inRow - 1) * 25 + col * 50, startY + row * rowGap]);
+  }
+  return out;
+}
+function drawHeartPoly(cx, cy, size, ratio) {
+  const pts = heartPoints(cx, cy, size), flat = pts.flat();
+  TK.polygon(flat, { fill: "#3a3a3a", outline: "" });
+  if (ratio > 0.001) {
+    const xs = pts.map(p => p[0]), l = Math.min(...xs), r = Math.max(...xs);
+    const clipped = ratio >= 1 ? pts : FX.clipX(pts, l + (r - l) * ratio, true);
+    if (clipped.length >= 3) TK.polygon(clipped.flat(), { fill: "#ff3333", outline: "" });
+  }
+  TK.polygon(flat, { fill: "", outline: "#8a8a86", width: 2 });
+}
+
 function drawHeartRatio(ctx, x, y, ratio) {
   ctx.font = "bold 38px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
   ctx.fillStyle = "#444444"; ctx.fillText("♥", x, y);
@@ -142,6 +177,9 @@ function drawBoss80Stage(ctx, state) {
     ctx.fillStyle = isStart ? "#3b9d72" : "#2eaa8a"; ctx.fillRect(px0, py0, px1 - px0, py1 - py0);
     ctx.strokeStyle = isStart ? "#b8ffcf" : "#7affdc"; ctx.lineWidth = 2; ctx.strokeRect(px0, py0, px1 - px0, py1 - py0);
   });
+  // [本家79] ゴールの位置にジャンプ台(判定の位置はゴールのマスのまま)
+  const gr80 = goalRect(state);
+  if (gr80) FX.drawJumpPad(...gr80);
 }
 
 function drawBoss70Stage(ctx, state) {
@@ -198,6 +236,10 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     ctx.fillText(state.bgAnim.text, (GAME_LEFT + GAME_RIGHT) / 2, state.bgAnim.y); ctx.restore();
   }
 
+  // [演出] コンボ数の背景表示(フロア表示と同じく、グリッド線より奥に描く)
+  FX.drawComboBg();
+  FX.drawWater(scene === "boss_60f");   // [本家83] 60Fのプレイヤーの泡・下向きの流れ・切り替えの波紋
+
   // グリッド
   ctx.strokeStyle = "#333333"; ctx.lineWidth = 1; ctx.setLineDash([8, 10]);
   for (let gx = 0; gx <= MAP_WIDTH; gx++) { ctx.beginPath(); ctx.moveTo(GAME_LEFT + gx * GRID_SIZE, GAME_TOP); ctx.lineTo(GAME_LEFT + gx * GRID_SIZE, GAME_BOTTOM); ctx.stroke(); }
@@ -240,10 +282,17 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
 
   // 盤面ブロック
   let goalFlash = Math.floor(Date.now() / 250) % 2 === 0;
+  // [演出] 消える行の点滅(キューには詰めた後の空の行が残ることがあるので、そろっている行だけ光らせる)
+  const flashQueue = state.lineClearQueue.filter(r => r >= 0 && r < MAP_HEIGHT && !state.blockMap[r].includes(0));
+  const flashRows = FX.lineFlashRows(flashQueue, state.lineClearTimer, LINE_CLEAR_INTERVAL);
+  const boardMode = FX.boardMode();   // [本家79] null=いつもどおり / "hide"=全部隠す / Set=組み直したマスだけ見せる
   for (let y = 0; y < MAP_HEIGHT; y++) {
     for (let x = 0; x < MAP_WIDTH; x++) {
       let val = state.blockMap[y][x];
       if (scene === "boss_80f") continue; // 80Fは drawBoss80Stage で描く
+      if (FX.suppressBoard) continue;   // [演出] ゲームオーバーの演出が盤面を描く
+      if (boardMode !== null && (boardMode === "hide" || !boardMode.has(x + "," + y))) continue;
+      if (val === 9999 && scene === "boss_20f") continue;   // [本家79] ゴールはジャンプ台として描く(下)
       if (val === 9999) {
         ctx.fillStyle = goalFlash ? "#ffff33" : "#cccc00"; ctx.fillRect(GAME_LEFT + x * GRID_SIZE, GAME_TOP + y * GRID_SIZE, GRID_SIZE, GRID_SIZE);
         ctx.strokeStyle = "#ffffbb"; ctx.lineWidth = 1; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE, GAME_TOP + y * GRID_SIZE, GRID_SIZE, GRID_SIZE);
@@ -251,6 +300,8 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
         let shapeId = Math.floor(val / 1000);
         const cellAttr = is_fixed_terrain(val) ? null : state.attrMap[y][x];   // 属性ブロック(90F・91F以降のみ)
         let col = is_fixed_terrain(val) ? { fill:"gray", outline:"#444444" } : (getBlockVisual(cellAttr) || BLOCK_COLOR_MAP[shapeId] || { fill:"#888888", outline:"#444444" });
+        const flashAmount = flashRows.get(y);
+        if (flashAmount !== undefined) { const [ff, fo] = FX.flashCellColors(col.fill, col.outline, flashAmount); col = { fill: ff, outline: fo }; }
         ctx.fillStyle = col.fill; ctx.fillRect(GAME_LEFT + x * GRID_SIZE, GAME_TOP + y * GRID_SIZE, GRID_SIZE, GRID_SIZE);
         ctx.strokeStyle = col.outline; ctx.lineWidth = 1; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE, GAME_TOP + y * GRID_SIZE, GRID_SIZE, GRID_SIZE);
         
@@ -279,11 +330,12 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     }
   }
 
-  drawBoss70Stage(ctx, state);
-  drawBoss80Stage(ctx, state);
+  // [本家79] 20F: ゴールの位置にジャンプ台(判定の位置はゴールのマスのまま)
+  if (scene === "boss_20f" && boardMode === null) { const gr = goalRect(state); if (gr) FX.drawJumpPad(...gr); }
+  if (FX.boardMode() !== "hide") { drawBoss70Stage(ctx, state); drawBoss80Stage(ctx, state); }
 
   // 落下ブロック
-  if (!hideFallingBlock && scene !== "boss_20f" && scene !== "boss_40f" && scene !== "boss_70f" && scene !== "boss_80f") {
+  if (!hideFallingBlock && !FX.suppressBoard && scene !== "boss_20f" && scene !== "boss_40f" && scene !== "boss_70f" && scene !== "boss_80f") {
     let gc = fb.getGhostCells(state);
     if (gc.length > 0) {
       let gf = darkenColor(fb.color, 0.28), go = darkenColor(fb.outline || fb.color, 0.45), fbc = new Set(fb.getCells().map(([x,y]) => `${x},${y}`));
@@ -304,22 +356,41 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
         drawSwirlCell(ctx, cellCx, cellCy, fb.shapeId, globalFrameCount);
       }
     }
+    // [演出] レアブロック: 出た瞬間の光と「RARE!」、落ちている間のキラキラ
+    FX.drawRare(fb.getCells(), RARE_BLOCK_IDS.includes(fb.shapeId), GRID_SIZE, GAME_LEFT, GAME_TOP);
   }
 
-  // プレイヤー
-  if (player.blinkVisible) {
+  // [演出] 行が消えたときの破片 / ハードドロップの残像と砂ぼこり、ビームの火花、コンボの「+1F」
+  FX.drawShards();
+  FX.drawWorldFx();
+
+  // [演出] 40Fの溜め: プレイヤーのまわりの光の輪と、吸い込まれる光の粒
+  FX.drawCharge(player.x, player.y);
+
+  // プレイヤー([演出] ヒットストップ中は、ワープ後のプレイヤーを隠す)
+  if (player.blinkVisible && !FX.hidePlayer() && !FX.suppressBoard) {
     const drawHalfH = player.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
     ctx.fillStyle = player.invincible > 0 ? "#ffaaaa" : "lightgreen"; ctx.fillRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
     ctx.strokeStyle = "white"; ctx.lineWidth = 1; ctx.strokeRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
     drawPlayerAttributeIcons(ctx, player.x, player.y - drawHalfH - 16, player.attrState.activeIds());   // 付着中の属性(頭上)
   }
 
+  FX.drawAura();   // [本家83] 90Fでプレイヤーに付いた属性の粒
+
+  // [演出] 被弾位置のシルエットと火花(ヒットストップ中だけ)
+  FX.drawHitOverlay();
+
   // 警告
   if (scene !== "boss_20f" && scene !== "boss_40f" && scene !== "boss_70f" && scene !== "boss_80f" && beam.phase === "warning") {
     ctx.fillStyle = "#111111"; ctx.fillRect((GAME_LEFT + GAME_RIGHT) / 2 - 300, GAME_TOP + 20, 600, 90);
     ctx.strokeStyle = "#ff3333"; ctx.lineWidth = 2; ctx.strokeRect((GAME_LEFT + GAME_RIGHT) / 2 - 300, GAME_TOP + 20, 600, 90);
     ctx.fillStyle = "#ff3333"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
-    ctx.fillText(scene === "boss_10f" ? "⚠ BOSS BEAM INBOUND ⚠" : "⚠ WARNING: BEAM INBOUND ⚠", (GAME_LEFT + GAME_RIGHT) / 2, GAME_TOP + 72);
+    // [本家] 発射までの残り秒数(本家と同じく 60で割った秒)
+    // 実際にビームを撃つ周期(updateBeam と同じ決め方)
+    const cyc = forceBeamActive ? BEAM_CYCLE : scene === "boss_60f" ? 360 : (bossSys.isBossActive && !bossSys.cursedBeamActive) ? 600 : getBeamCycle(state.floor);
+    const remainSec = cyc === Infinity ? null : Math.max(0, (cyc - beam.timer) / 60).toFixed(1);
+    const tail = remainSec === null ? "" : ` (${remainSec}s)`;
+    ctx.fillText(scene === "boss_10f" ? `⚠ BOSS BEAM INBOUND${tail} ⚠` : `⚠ WARNING: BEAM INBOUND${tail} ⚠`, (GAME_LEFT + GAME_RIGHT) / 2, GAME_TOP + 72);
   }
 
   // HUD 左側
@@ -335,10 +406,13 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     ctx.fillStyle = "#00eeff"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText("右上の黄色いゴールへ到達せよ！", canvasX, GAME_TOP + 400); ctx.fillText("【クリア特典】 HP全回復", canvasX, GAME_TOP + 430);
   } else if (scene === "boss_30f") {
     ctx.fillStyle = "red"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("BOSS HEALTH", canvasX, GAME_TOP + 210);
-    ctx.fillStyle = "white"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`${bossSys.bossHp} / 3 SECTIONS`, canvasX, GAME_TOP + 250);
+    ctx.fillStyle = "white"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`${bossSys.boss30Hp} / 3 SECTIONS`, canvasX, GAME_TOP + 250);   // [本家] 残りセクション(boss30_hp)
     ctx.fillStyle = "yellow"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("LIMIT TIME", canvasX, GAME_TOP + 300);
     ctx.fillStyle = "white"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(bossSys.boss30Timer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 340);
     if (bossSys.trapActive) { ctx.fillStyle = "#ff3333"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("⚠ TRAP ARMED ⚠", canvasX, GAME_TOP + 400); ctx.fillText(`${(bossSys.trapTimer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 440); }
+    // [本家] 大ビームの予告・発射中の表示
+    if (bossSys.bigBeamPhase === "warning") { ctx.fillStyle = "#ff3333"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("⚠ BIG BEAM INBOUND ⚠", canvasX, GAME_TOP + 490); }
+    else if (bossSys.bigBeamPhase === "firing") { ctx.fillStyle = "#ffffff"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("!! BEAM FIRING !!", canvasX, GAME_TOP + 490); }
     ctx.fillStyle = "#00eeff"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.fillText("青マスをお題通りに埋めろ！", canvasX, GAME_TOP + 540); ctx.fillText("赤マスを埋めると罠ビーム発動", canvasX, GAME_TOP + 570); ctx.fillText("安全地帯は左右両端のみ", canvasX, GAME_TOP + 600);
   } else if (scene === "boss_40f") {
     ctx.fillStyle = "yellow"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText("SURVIVAL TIME", canvasX, GAME_TOP + 240);
@@ -412,6 +486,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     if (state.comboCount >= 1) { ctx.fillStyle = "#ff4400"; ctx.font = "bold 40px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboCount} COMBO!!`, canvasX, GAME_TOP + 260); }
     ctx.fillStyle = "#ffcc00"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("COMBO BLOCKS", canvasX, GAME_TOP + 340);
     ctx.fillStyle = "#ffffff"; ctx.font = "bold 64px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboBlocks}`, canvasX, GAME_TOP + 410);
+    if (state.comboCount >= 1) { ctx.fillStyle = "#aaffaa"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(state.comboTimer / 60).toFixed(1)}s`, canvasX, GAME_TOP + 510); }   // [本家] コンボの残り時間
     ctx.fillStyle = "#00eeff"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText("[W] コンボブロック使用", canvasX, GAME_TOP + 570);
   } else if (!scene.startsWith("boss_")) {
     ctx.fillStyle = "#aaaaaa"; ctx.font = "bold 13px 'DotGothic16', sans-serif";
@@ -419,26 +494,19 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     ct.forEach((l, i) => ctx.fillText(l, canvasX, GAME_TOP + 240 + i * 22));
   }
 
-  const hpY = GAME_BOTTOM - 120;
-  if (scene === "boss_80f") {
-    // 80F: HP20 を 5個×4行で表示
-    const maxHp = BOSS80_MAX_HP, perRow = 5, rowGap = 45, rows = Math.ceil(maxHp / perRow);
-    const startY = hpY - (rows - 1) * rowGap / 2;
-    ctx.fillStyle = "cyan"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.fillText("PLAYER HEALTH", canvasX, startY - 50);
-    ctx.font = "bold 38px 'DotGothic16', sans-serif";
-    for (let i = 0; i < maxHp; i++) {
-      const row = Math.floor(i / perRow), col = i % perRow, inRow = Math.min(perRow, maxHp - row * perRow);
-      const sx = canvasX - (inRow - 1) * 25;
-      ctx.fillStyle = i < player.hp ? "#ff3333" : "#444444"; ctx.fillText("♥", sx + col * 50, startY + row * rowGap + 10);
-    }
-  } else {
-    ctx.fillStyle = "cyan"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.fillText("PLAYER HEALTH", canvasX, hpY - 40);
-    for (let i = 0; i < MAX_HP; i++) {
-      let sx = canvasX - (MAX_HP - 1) * 25;
-      if (Number.isInteger(player.hp)) { ctx.fillStyle = i < player.hp ? "#ff3333" : "#444444"; ctx.font = "bold 38px 'DotGothic16', sans-serif"; ctx.fillText("♥", sx + i * 50, hpY + 10); }
-      else drawHeartRatio(ctx, sx + i * 50, hpY + 10, Math.max(0, Math.min(1, player.hp - i)));
-    }
-  }
+  // HP表示(本家 _draw_heart と同じ多角形のハート。80Fは HP20 を 5個×4行)
+  const hpY = GAME_BOTTOM - 120, displayMaxHp = displayMaxHpNow();
+  const hpPos = hpHeartPositions(displayMaxHp);
+  ctx.fillStyle = "cyan"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("PLAYER HEALTH", canvasX, (displayMaxHp > 5 ? hpPos[0][1] - 10 : hpY) - 40);
+  const shownHp = FX.healDisplayHp(player.hp);   // [本家91] 回復の演出中は、満ちていく途中のHPを見せる
+  hpPos.forEach(([hx, hy], i) => {
+    let size = HP_HEART_SIZE * FX.healHeartScale(i);   // [本家91] 満たした瞬間にポンと膨らむ
+    if (i === 0 && shownHp <= 1) size *= FX.heartPulseScale();   // [演出] 残りHP1: 最後のハートが脈打つ
+    drawHeartPoly(hx, hy, size, Math.max(0, Math.min(1, shownHp - i)));
+  });
+  FX.drawHeartBreaks();   // [演出] 失ったハートが割れて落ちる
+  FX.drawHeal();          // [本家91] 満たしたハートの光と「HP 全回復!」
 
   // HUD 右側 (階層マップ)
   const mapLeftX = GAME_RIGHT + 80, mapRightX = SCREEN_WIDTH - 80, mapCenterX = Math.floor((mapLeftX + mapRightX) / 2);
@@ -451,23 +519,38 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     let fText = f === 10 ? "10F(BOSS)" : f === 20 ? "20F(BOSS)" : f === 30 ? "30F(BOSS)" : f === 40 ? "40F(BOSS)" : f === 50 ? "50F(BOSS)" : `${f} F`; // 【50F追加】
     ctx.fillText(fText, mapLeftX + 30, fy + 8);
     if (f === state.floor) {
-      ctx.fillStyle = "#ff3333"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "right"; ctx.fillText("◆ NOW", mapRightX - 40, fy + 5);
+      // [本家] 「◆ NOW」は、その階の中で消したライン数のぶん上へ進む。下に「ASCENT PROGRESS」
+      const progressY = fy - Math.trunc((state.floorLines / LINES_PER_FLOOR) * floorGap);
+      ctx.fillStyle = "#ff3333"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "right"; ctx.fillText("◆ NOW", mapRightX - 40, progressY + 5);
+      if (!scene.startsWith("boss_")) { ctx.fillStyle = "lightgreen"; ctx.font = "italic 12px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText(`ASCENT PROGRESS: ${state.floorLines} / ${LINES_PER_FLOOR} LINES`, mapCenterX, fy + 34); }
     }
   }
 
   drawNextBlock(ctx, state);
+  if (scene.startsWith("boss_")) drawBossPortrait(ctx);   // [本家79] 落下ブロックの無い20F・40F・80Fでも描く
+  FX.drawBossFx();          // [演出] ボスへ飛んでいくブロックと、当たった瞬間の破片
+  FX.drawSequenceWorld();   // [本家79] 崩れる破片・組み直し・光の泡・踏みつけ・特大ビーム・爆発
   ctx.strokeStyle = "white"; ctx.lineWidth = 2; ctx.strokeRect(GAME_LEFT, GAME_TOP, GAME_RIGHT - GAME_LEFT, GAME_BOTTOM - GAME_TOP);
   ctx.strokeStyle = "cyan"; ctx.lineWidth = 1; ctx.strokeRect(40, GAME_TOP, GAME_LEFT - 80, GAME_BOTTOM - GAME_TOP);
   ctx.strokeStyle = "yellow"; ctx.lineWidth = 2; ctx.strokeRect(GAME_RIGHT + 40, GAME_TOP, SCREEN_WIDTH - GAME_RIGHT - 80, GAME_BOTTOM - GAME_TOP);
 
   // 闇に触れた後の視界暗転(他の描画すべてより後、最後に重ねる)
   if (player.darknessFrames > 0) drawDarknessOverlay(ctx, state, player);
+
+  // [演出] SAVED・画面のふちの赤い光(被弾・継続ダメージ・残りHP1)・スローモーションの暗さ
+  FX.drawSaved();
+  FX.drawScreenOverlay(SCREEN_WIDTH, SCREEN_HEIGHT);
+  FX.drawSlowmo(SCREEN_WIDTH, SCREEN_HEIGHT);
+  FX.drawSequenceOverlay(SCREEN_WIDTH, SCREEN_HEIGHT);   // [本家79] 暗転・WARNING・白フラッシュ・BOSS CLEAR
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
   const paragraphs = text.split("\n"); const totalLines = paragraphs.length; const startY = y - ((totalLines - 1) * lineHeight) / 2;
   paragraphs.forEach((line, i) => ctx.fillText(line, x, startY + i * lineHeight));
 }
+
+const TUT_PROMPT_BLINK_ON = 30, TUT_PROMPT_BLINK_OFF = 15;   // [本家100]
+let tutPromptBlinkFrame = 0;
 
 function tutDrawOverlay(ctx, tutState, width, height, gameLeft, gameTop, gameRight, gameBottom) {
   const sd = tutState.currentStepData(); if (!sd) return; const cx = width / 2;
@@ -477,6 +560,13 @@ function tutDrawOverlay(ctx, tutState, width, height, gameLeft, gameTop, gameRig
   else if (sd.highlight === "player") { ctx.strokeStyle = "#00ff88"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, gameBottom - gameTop); ctx.setLineDash([]); }
   else if (sd.highlight === "block") { ctx.strokeStyle = "#ffaa00"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, 200); ctx.setLineDash([]); }
 
+  // [Web版] スマホ(縦画面)では、文章を移動パネルの上の箱に出す(ゲーム画面の中だと小さすぎて読めないため)
+  if (window.TOUCH_LAYOUT) {
+    const blink = (tutPromptBlinkFrame - 1) % (TUT_PROMPT_BLINK_ON + TUT_PROMPT_BLINK_OFF) < TUT_PROMPT_BLINK_ON;
+    const prompt = !tutState.started ? "▶ ゲーム画面をタップでOK" : !tutState.isCleared ? "" : sd.condition_type === "wait_input" ? "▶ ゲーム画面をタップで次へ" : "▶ 達成！ ゲーム画面をタップで次へ";
+    setTouchTutorial(`STEP ${sd.step} / ${TUTORIAL_STEPS.length}`, sd.touch_text || sd.text, blink ? prompt : "");
+    return;
+  }
   const panelW = 820, panelH = 170, panelX0 = cx - panelW / 2, panelY0 = gameTop + 130, panelY1 = panelY0 + panelH;
   ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillRect(panelX0, panelY0, panelW, panelH);
   ctx.strokeStyle = "#00eeff"; ctx.lineWidth = 2; ctx.strokeRect(panelX0, panelY0, panelW, panelH);
@@ -486,7 +576,24 @@ function tutDrawOverlay(ctx, tutState, width, height, gameLeft, gameTop, gameRig
   let promptText = !tutState.started ? "▶ FキーでOK" : sd.condition_type === "wait_input" ? "▶ Fキーで次へ" : "▶ 達成！ Fキーで次へ";
   ctx.fillStyle = "#ffffff"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
   wrapText(ctx, sd.text, cx, panelY0 + panelH / 2 - (showPrompt ? 18 : 0), panelW - 40, 24);
-  if (showPrompt) { ctx.fillStyle = "#ffff00"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText(promptText, cx, panelY1 - 18); }
+  // [本家100] 「FキーでOK」「Fキーで次へ」を点滅させる(見えている30フレーム・消えている15フレーム)
+  // tutPromptBlinkFrame はゲームのステップ側(main.js gameStep)で数える
+  const blinkOn = (tutPromptBlinkFrame - 1) % (TUT_PROMPT_BLINK_ON + TUT_PROMPT_BLINK_OFF) < TUT_PROMPT_BLINK_ON;
+  if (showPrompt && blinkOn) { ctx.fillStyle = "#ffff00"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText(promptText, cx, panelY1 - 18); }
+}
+
+// [Web版] スマホのチュートリアルの文章の箱(index.html の #touchTutorial)。中身が変わったときだけ書き換える。text が null なら隠す
+let _touchTutKey;
+function setTouchTutorial(stepLabel, text, prompt) {
+  const el = document.getElementById("touchTutorial");
+  if (!el) return;
+  const key = text === null ? null : `${stepLabel}|${text}|${prompt}`;
+  if (key === _touchTutKey) return;
+  _touchTutKey = key;
+  if (key === null) { el.style.display = "none"; return; }
+  el.textContent = "";
+  for (const [cls, t] of [["tStep", stepLabel], ["tText", text], ["tPrompt", prompt]]) { const d = document.createElement("div"); d.className = cls; d.textContent = t; el.appendChild(d); }
+  el.style.display = "block";
 }
 
 function drawTitle(ctx) {
@@ -495,8 +602,10 @@ function drawTitle(ctx) {
   ctx.fillStyle = "#00eeff"; ctx.font = "bold 72px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText("GRID TOWER", cx, 230);
   ctx.fillStyle = "#aaaacc"; ctx.font = "24px 'DotGothic16', sans-serif"; ctx.fillText("～目指せ100F～", cx, 300);
   if (typeof titleCmd === "string" && titleCmd) { ctx.fillStyle = "#667788"; ctx.font = "20px 'DotGothic16', sans-serif"; ctx.fillText(`> ${titleCmd}F  [Enter]`, cx, 335); }
-  const btnW = 400, btnH = 70, gap = 24, startY = (H - (5 * btnH + 4 * gap)) / 2 + 80;
   const buttons = [["PLAY", "#22aa55", "#ffffff", "btn_play"],["100F BOSS に挑戦 (CPU対戦)", "#aa2244", "#ffffff", "btn_100f"],["HARD MODE (未実装)", "#444444", "#aaaaaa", "btn_hard"],["TUTORIAL", "#225588", "#ffffff", "btn_tutorial"],["QUIT GAME", "#444444", "#aaaaaa", "btn_quit"]];
+  if (saveState.endless_unlocked) buttons.splice(1, 0, ["ENDLESS", "#7a2ab0", "#ffffff", "btn_endless"]);   // [本家92] 100Fをクリアすると出る
+  const btnW = 400, btnH = 70, gap = buttons.length > 5 ? 16 : 24, nB = buttons.length;
+  const startY = (H - (nB * btnH + (nB - 1) * gap)) / 2 + 80;
   _btnRects = {};
   buttons.forEach(([label, bg, fg, tag], i) => {
     const y0 = startY + i * (btnH + gap); ctx.fillStyle = bg; ctx.fillRect(cx - btnW / 2, y0, btnW, btnH);
@@ -540,7 +649,7 @@ function drawTitle(ctx) {
   // アンケートに回答ボタン（パネル左側の余白）
   const surveyBtnW = 300, surveyBtnH = 60;
   const surveyBtnX = (cx - 480 - surveyBtnW) / 2;
-  const surveyBtnY = startY + (5 * btnH + 4 * gap) / 2 - surveyBtnH / 2;
+  const surveyBtnY = startY + (nB * btnH + (nB - 1) * gap) / 2 - surveyBtnH / 2;
   ctx.fillStyle = "#aa3377";
   ctx.fillRect(surveyBtnX, surveyBtnY, surveyBtnW, surveyBtnH);
   ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1;
@@ -548,6 +657,12 @@ function drawTitle(ctx) {
   ctx.fillStyle = "#ffffff"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
   ctx.fillText("アンケートに回答", surveyBtnX + surveyBtnW / 2, surveyBtnY + surveyBtnH / 2 + 7);
   _btnRects["btn_survey_title"] = { x: surveyBtnX, y: surveyBtnY, w: surveyBtnW, h: surveyBtnH };
+  // [Web版だけ] ブラウザは、最初にクリック・タップかキーを押すまで音を鳴らせない
+  if (!SOUND.unlocked()) { ctx.fillStyle = "#8899aa"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText("♪ クリック・タップかキーを押すと音が鳴ります", cx, H - 100); }
+  if (endlessToast > 0) {   // [本家92] エンドレスモードは、まだ中身がない
+    ctx.fillStyle = "#ee99ff"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("ENDLESS MODE : COMING SOON", cx, startY - 30);
+  }
 }
 
 function drawPause(ctx) {

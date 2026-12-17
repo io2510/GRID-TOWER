@@ -1,12 +1,15 @@
 // ============================================================
 // スマホ用タッチ操作パネル
 // ・上半分：プレイヤー移動パネル（タップ位置からのスワイプ方向で8方向入力）
-// ・下半分：ブロック操作パネル（中央＝コンボブロック、周囲4分割＝回転／移動）
-// ・ポーズ操作は未対応（今後対応予定）
+// ・下半分：ブロック操作パネル（回転／移動／ハードドロップ／コンボブロック／ソフトドロップ）
+// ・ゲーム画面のタップ：Enter と同じ(カットイン・撃破演出・スロー・エンディングを飛ばす)。チュートリアルでは F も兼ねる
+//
+// [Web版] パネルの操作は「仮想キー」としてキーボードと同じ処理(main.js の handleKeyDown / handleKeyUp)へ渡す。
+//   こうすると、チュートリアルの許可キー・止める演出中の扱い・60Fの水流・100Fの対戦も、キーボードと全く同じ動きになる。
+// ・ポーズ操作は未対応
 // ============================================================
 (function setupTouchControls() {
   const playerPad = document.getElementById("playerPad");
-  const blockPad  = document.getElementById("blockPad");
   const comboBtn  = document.getElementById("comboBtn");
   const hardDropBtn = document.getElementById("hardDropBtn");
   const softDropBtn = document.getElementById("softDropBtn");
@@ -16,68 +19,58 @@
   const padMoveR  = document.getElementById("padMoveR");
   const stickBase = document.getElementById("stickBase");
   const stickKnob = document.getElementById("stickKnob");
+  const canvasEl  = document.getElementById("gameCanvas");
 
-  const PLAYABLE_SCENES = ["game", "boss_10f", "boss_20f", "boss_30f", "boss_40f", "boss_50f", "boss_60f", "boss_70f", "boss_80f", "boss_90f"];
-  function guiActive() { return !!state && PLAYABLE_SCENES.includes(scene); }
-  function noFallingBlockScene() { return scene === "boss_20f" || scene === "boss_40f" || scene === "boss_70f" || scene === "boss_80f"; }
+  // パネルが効くシーン(タイトル・ポーズ・ゲームオーバーなどでは何もしない)
+  const PANEL_SCENES = ["game", "tutorial", "boss_10f", "boss_20f", "boss_30f", "boss_40f", "boss_50f", "boss_60f", "boss_70f", "boss_80f", "boss_90f", "boss_100f"];
+  const panelActive = () => !!state && PANEL_SCENES.includes(scene);
+
+  // ---------- 仮想キー(押している仮想キーを覚えておき、離すときに必ず離す) ----------
+  const held = new Set();
+  function vkDown(sym) { if (held.has(sym)) return; held.add(sym); handleKeyDown(sym, false); }
+  function vkUp(sym) { if (!held.has(sym)) return; held.delete(sym); handleKeyUp(sym); }
+  function vkTap(sym) { handleKeyDown(sym, false); handleKeyUp(sym); }
+  // パネルが効かないシーン(タイトル・ゲームオーバーなど)へ移ったら、押しっぱなしの仮想キーを離す
+  setInterval(() => { if (!panelActive() && held.size) { for (const k of [...held]) vkUp(k); hideStick(); playerPointerId = null; } }, 100);
+  // 60Fの水流が上向きのときは、↓がハードドロップ・↑が加速になる(キーボードと同じ)
+  const upward = () => scene === "boss_60f" && bossSys.isBoss60UpwardActive();
 
   // ---------- プレイヤー移動パネル（8方向スワイプ） ----------
   const SWIPE_THRESHOLD = 16; // px（パネル内座標系）
   const STICK_MAX_R = 42;
+  const STICK_KEYS = ["a", "d", "s", "space"];
   let playerPointerId = null, startX = 0, startY = 0;
 
-  function clearPlayerKeys() {
-    if (!state) return;
-    state.keyStates.a = false; state.keyStates.d = false;
-    state.keyStates.s = false; state.keyStates.space = false;
+  function setStickKeys(keys) {
+    for (const k of STICK_KEYS) if (!keys.includes(k)) vkUp(k);
+    for (const k of keys) vkDown(k);
   }
-
   function applyPlayerDirection(dx, dy) {
-    if (!state) return;
-    clearPlayerKeys();
     const dist = Math.hypot(dx, dy);
-    if (dist < SWIPE_THRESHOLD) return;
+    if (dist < SWIPE_THRESHOLD) { setStickKeys([]); return; }
     const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
     const sector = Math.round(deg / 45) % 8; // 0:E 1:SE 2:S 3:SW 4:W 5:NW 6:N 7:NE
-    switch (sector) {
-      case 0: state.keyStates.d = true; break;
-      case 1: state.keyStates.d = true; state.keyStates.s = true; break;
-      case 2: state.keyStates.s = true; break;
-      case 3: state.keyStates.a = true; state.keyStates.s = true; break;
-      case 4: state.keyStates.a = true; break;
-      case 5: state.keyStates.a = true; state.keyStates.space = true; break;
-      case 6: state.keyStates.space = true; break;
-      case 7: state.keyStates.d = true; state.keyStates.space = true; break;
-    }
-    if (state.keyStates.a) state.lastHkey = "a";
-    if (state.keyStates.d) state.lastHkey = "d";
-
-    const clamped = Math.min(dist, STICK_MAX_R);
-    const ang = Math.atan2(dy, dx);
+    setStickKeys([["d"], ["d", "s"], ["s"], ["a", "s"], ["a"], ["a", "space"], ["space"], ["d", "space"]][sector]);
+    const clamped = Math.min(dist, STICK_MAX_R), ang = Math.atan2(dy, dx);
     stickKnob.style.left = (startX + Math.cos(ang) * clamped) + "px";
     stickKnob.style.top  = (startY + Math.sin(ang) * clamped) + "px";
   }
-
   function showStick(x, y) {
-    stickBase.style.display = "block";
-    stickKnob.style.display = "block";
+    stickBase.style.display = "block"; stickKnob.style.display = "block";
     stickBase.style.left = x + "px"; stickBase.style.top = y + "px";
     stickKnob.style.left = x + "px"; stickKnob.style.top = y + "px";
   }
-  function hideStick() {
-    stickBase.style.display = "none";
-    stickKnob.style.display = "none";
-  }
+  function hideStick() { stickBase.style.display = "none"; stickKnob.style.display = "none"; }
 
   playerPad.addEventListener("pointerdown", e => {
     e.preventDefault();
-    if (!guiActive()) return;
+    if (!panelActive()) return;
     playerPad.setPointerCapture(e.pointerId);
     playerPointerId = e.pointerId;
     const r = playerPad.getBoundingClientRect();
     startX = e.clientX - r.left; startY = e.clientY - r.top;
     showStick(startX, startY);
-    clearPlayerKeys();
+    setStickKeys([]);
   });
   playerPad.addEventListener("pointermove", e => {
     if (e.pointerId !== playerPointerId) return;
@@ -87,78 +80,45 @@
   function endPlayerTouch(e) {
     if (e.pointerId !== playerPointerId) return;
     playerPointerId = null;
-    clearPlayerKeys();
+    setStickKeys([]);
     hideStick();
   }
   playerPad.addEventListener("pointerup", endPlayerTouch);
   playerPad.addEventListener("pointercancel", endPlayerTouch);
 
   // ---------- ブロック操作パネル ----------
-  function bindTap(el, fn) {
+  // 押した瞬間だけのボタン(回転・ハードドロップ・コンボブロック)
+  function bindTap(el, symFn) {
+    el.addEventListener("pointerdown", e => { e.preventDefault(); if (panelActive()) vkTap(symFn()); });
+  }
+  bindTap(padRotL, () => "q");
+  bindTap(padRotR, () => "e");
+  bindTap(comboBtn, () => "w");
+  bindTap(hardDropBtn, () => (upward() ? "down" : "up"));
+  // 押している間だけのボタン(ブロックの移動・ソフトドロップ)
+  function bindHold(el, symFn) {
+    let sym = null;
     el.addEventListener("pointerdown", e => {
       e.preventDefault();
-      if (!guiActive()) return;
-      fn();
+      if (!panelActive()) return;
+      el.setPointerCapture(e.pointerId);
+      sym = symFn(); vkDown(sym);
     });
+    const end = () => { if (sym) { vkUp(sym); sym = null; } };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
   }
-  bindTap(comboBtn, () => { useComboBlock(state, fb); });
-  bindTap(padRotL, () => { if (!noFallingBlockScene()) fb.rotateLeft(state); });
-  bindTap(padRotR, () => { if (!noFallingBlockScene()) fb.rotateRight(state); });
+  bindHold(padMoveL, () => "left");
+  bindHold(padMoveR, () => "right");
+  bindHold(softDropBtn, () => (upward() ? "up" : "down"));
 
-  // ハードドロップ：キーボードの「↑」キー押下時と同じ処理（ワンプッシュで即座に落下・固定）
-  function performHardDrop() {
-    if (noFallingBlockScene()) return;
-    const isUpward = bossSys.isBoss60UpwardActive();
-    let hitPlayerDuringDrop = false;
-    if (isUpward) {
-      while (!checkCollision(state, fb, fb.x, fb.y - 1)) fb.y--;
-    } else {
-      while (!checkCollision(state, fb, fb.x, fb.y + 1)) {
-        fb.y++;
-        if (!hitPlayerDuringDrop && checkCrushHarddropSweep(state, fb, player)) hitPlayerDuringDrop = true;
-      }
-    }
-    lockBlock(state, fb);
-
-    let forcedId = bossSys.getForcedSpawnShapeId();
-    if (forcedId) { fb.spawnBlockForced(forcedId); }
-    else { fb.spawnBlock(state, scene === "tutorial" ? tutState : null, false, scene === "tutorial"); }
-
-    checkLineClear(state, true); checkCrushHarddrop(state, player);
-    if (scene === "tutorial") tutState.flags.hard_dropped = true;
-    if (scene === "boss_50f") _flush_line_clear_queue_50f();
-  }
-  bindTap(hardDropBtn, performHardDrop);
-
-  // ソフトドロップ：キーボードの「↓」キー押しっぱなしと同じ（押している間だけ落下を高速化）
-  softDropBtn.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    if (!guiActive()) return;
-    softDropBtn.setPointerCapture(e.pointerId);
-    if (bossSys.isBoss60UpwardActive()) state.keyStates.up = true;
-    else state.keyStates.down = true;
+  // ---------- ゲーム画面のタップ = Enter(チュートリアルでは F も) ----------
+  // タイトル・ポーズ・ゲームオーバー・結果画面は、今までどおりボタンを押す(マウスと同じ処理)
+  const TAP_SCENES = PANEL_SCENES.concat(["ending_100f", "ending_credits"]);
+  canvasEl.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" || !TAP_SCENES.includes(scene)) return;
+    e.preventDefault();   // 続けて起きるマウスの操作(左クリック = ブロックを左へ)を起こさない
+    handleKeyDown("enter", false); handleKeyUp("enter");
+    if (scene === "tutorial") vkTap("f");
   });
-  function endSoftDrop() { if (state) { state.keyStates.down = false; state.keyStates.up = false; } }
-  softDropBtn.addEventListener("pointerup", endSoftDrop);
-  softDropBtn.addEventListener("pointercancel", endSoftDrop);
-
-  function startMoveLeft() {
-    if (!guiActive() || noFallingBlockScene()) return;
-    if (!bms.leftHeld) { bms.leftHeld = true; bms.holdFrames = 0; bms.repeatAcc = 0; }
-    bms.rightHeld = false;
-  }
-  function endMoveLeft() { bms.leftHeld = false; bms.holdFrames = 0; bms.repeatAcc = 0; }
-  function startMoveRight() {
-    if (!guiActive() || noFallingBlockScene()) return;
-    if (!bms.rightHeld) { bms.rightHeld = true; bms.holdFrames = 0; bms.repeatAcc = 0; }
-    bms.leftHeld = false;
-  }
-  function endMoveRight() { bms.rightHeld = false; bms.holdFrames = 0; bms.repeatAcc = 0; }
-
-  padMoveL.addEventListener("pointerdown", e => { e.preventDefault(); padMoveL.setPointerCapture(e.pointerId); startMoveLeft(); });
-  padMoveL.addEventListener("pointerup", endMoveLeft);
-  padMoveL.addEventListener("pointercancel", endMoveLeft);
-  padMoveR.addEventListener("pointerdown", e => { e.preventDefault(); padMoveR.setPointerCapture(e.pointerId); startMoveRight(); });
-  padMoveR.addEventListener("pointerup", endMoveRight);
-  padMoveR.addEventListener("pointercancel", endMoveRight);
 })();

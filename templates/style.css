@@ -102,3 +102,16 @@
   #hardDropBtn { background: linear-gradient(160deg, #ff9a8a, #cc3a1e 85%); color: #3a0d05; }
   #comboBtn    { background: linear-gradient(160deg, #ffe98a, #d99a00 85%); color: #3a2600; }
   #softDropBtn { background: linear-gradient(160deg, #9adcff, #1e8ecc 85%); color: #052a3a; }
+
+  /* [Web版] スマホのチュートリアルの文章(移動パネルの上に重ねる。タッチは下の移動パネルへ通す) */
+  #touchTutorial {
+    display: none;
+    position: absolute; top: 28px; left: 10px; right: 10px;
+    padding: 10px 12px 8px;
+    background: rgba(0,0,0,0.85); border: 2px solid #00eeff;
+    color: #ffffff; font-family: 'DotGothic16', sans-serif; font-size: 16px; line-height: 1.5;
+    text-align: center; white-space: pre-line;
+    pointer-events: none;
+  }
+  #touchTutorial .tStep { color: #00eeff; font-size: 12px; text-align: left; }
+  #touchTutorial .tPrompt { color: #ffff00; font-size: 14px; margin-top: 4px; min-height: 1.5em; }
