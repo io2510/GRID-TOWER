@@ -561,6 +561,12 @@ canvas.addEventListener("mousedown", e => {
   e.preventDefault(); const { x, y } = getCanvasPos(e);
   if (scene === "ending_100f") { if (ending100) ending100.onClick(); return; }   // [本家92] 最後の「PRESS ANY KEY」はクリックでも
   if (scene === "ending_credits") { if (credits100) credits100.onClick(); return; }
+  if (e.button === 0 && scene === "pause") {
+    // [Web版] 音量の −/＋。効果音は変えた後の音量で「ピッ」と鳴らす(BGMはそのまま聞こえる)
+    for (const kind of ["bgm", "se"]) for (const [d, tag] of [[-1, `btn_vol_${kind}_minus`], [1, `btn_vol_${kind}_plus`]]) {
+      if (hitBtn(tag, x, y)) { SOUND.setLevel(kind, SOUND.level(kind) + d); SOUND.play("select"); return; }
+    }
+  }
   if (e.button === 0) {
     // [本家95/96] ボタンの音(ポーズを閉じるボタンだけ「ピポッ」)
     if (hitBtn("btn_resume", x, y)) SOUND.play("pause_close");
