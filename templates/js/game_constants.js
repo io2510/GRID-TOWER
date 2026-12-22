@@ -3,7 +3,10 @@
 // ============================================================
 const SCREEN_WIDTH  = 1920;
 const SCREEN_HEIGHT = 1080;
-const SURVEY_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLScnkWFuETTK-adgdI8RcYuR2Jl85qyf-EM3R0R1ymlrr51U-w/viewform?usp=publish-editor";
+// テストプレイのアンケート(Googleフォーム)。開くときに「遊んだ環境」と「たどり着いた階」を最初から選んでおく(surveyUrl() in main.js)
+const SURVEY_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSeUBp4DaeWk8Tilmkf7BtjVE9DIDj70hVLVIyNh3aHaT_a8WA/viewform";
+const SURVEY_ENTRY_ENV = "entry.1285241373";     // 遊んだ環境: PC / スマホ / タブレット
+const SURVEY_ENTRY_FLOOR = "entry.2040898764";   // たどり着いた階: 〜9F / 10〜29F / … / 100Fクリア
 const GAME_LEFT     = 640;
 const GAME_RIGHT    = 1280;
 const GAME_TOP      = 40;

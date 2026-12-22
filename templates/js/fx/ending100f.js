@@ -97,7 +97,16 @@
     "[OK] guardian handover ..... 100%",
   ];
   const AUTH_AT = 110, AUTH_FRAMES = 120, AUTH_TEXT = "認証サレマシタ", AUTH_FONT = ["MS Gothic", 48, "bold"];
-  const REBUILD_AT = AUTH_AT + AUTH_FRAMES + 20;
+  // [本家106] 認証の後: 主人公が宙に浮き、黒いエネルギーが集まって黒い玉になり、玉が弾けてボスの姿になる
+  const TF_START = AUTH_AT + AUTH_FRAMES + 10, TF_RISE_FRAMES = 50, TF_RISE_PX = 120, TF_GATHER_AT = 20;
+  const TF_ORB_AT = 55, TF_ORB_GROW = 55, TF_ORB_R = 52, TF_ORB_SHAKE_AT = 120, TF_BURST_AT = 160, TF_HOVER = 40, TF_DESCEND_FRAMES = 36;
+  const TF_END = TF_BURST_AT + TF_HOVER + TF_DESCEND_FRAMES + 24;
+  const TF_PARTS_MAX = 70, TF_PARTS_PER_FRAME = 2, TF_PART_DIST = [150, 340], TF_SHARDS = 26, TF_RING_FRAMES = 22;
+  const TF_DARK = "#000000", TF_CRIMSON = "#8a1a2a", TF_RED = "#ff3344", TF_ORB_LIFT = 15;
+  const REBUILD_AT = TF_START + TF_END;
+  // [本家106] ボス(影の自機)が爆散する破片の色: 白い髪・灰色の肌・黒い服・深紅のマント
+  const SHADOW_COLORS = ["#dcdce4", "#8a8a94", "#2a2a32", "#4a4a56", "#6e343a", "#46181e"];
+  const RUN_ORDER = ["run1", "run2", "run3", "run2"], RUN_FRAMES_PER_STEP = 5;
   const CODE_FADE_OUT = 60, REBUILD_DELAY = 20, REBUILD_FLY_FRAMES = 30, REBUILD_STAGGER = 70, RECOLOR_AT = 60, RECOLOR_FLASH = 16;
   const CHALLENGER_AT = 130, CHALLENGER_SHAKE = [8, 12], CLEAR_AFTER_LAND = 50;
   const CLEAR_TEXT = "GAME CLEAR", CLEAR_FONT = ["Arial", 110, "bold"], CLEAR_COLOR = "#ffdd00", CLEAR_POP_FRAMES = 10, CLEAR_POP_SIZES = [150, 134, 122, 114];
@@ -206,7 +215,9 @@
       this.walls = []; this.bridge = []; this.rain = null;
       this.floorY = this.P.rect[3]; this.leftX = this.P.rect[0]; this.rightX = this.C.rect[2];
       const [px, py] = this.P.avatar, [cx, cy] = this.C.avatar;
-      this.player = { x: px, y: py, vy: 0, landed: false, fallAt: null, fill: CHALLENGER_FILL, outline: CHALLENGER_OUTLINE, w: CHALLENGER_OUTLINE_W, grounded: false };
+      this.player = { x: px, y: py, vy: 0, landed: false, fallAt: null, fill: CHALLENGER_FILL, outline: CHALLENGER_OUTLINE, w: CHALLENGER_OUTLINE_W, grounded: false,
+        who: "player", face: "R", moving: false };   // [本家106] 絵(主人公 → 変身後は boss100)と向き
+      this.tf = null; this.tfShards = [];             // [本家106] 変身の途中の状態・弾けた黒い破片(一番手前に描く)
       this.boss = { x: cx, y: cy, vy: 0, landed: false, fallAt: null, visible: true, sx: cx, sy: cy };
       this.core = null; this.challenger = null; this.idle = 0; this.flash = 0; this.recolorFlash = 0;
       this.prev = {};
@@ -350,7 +361,7 @@
       const [nx, ny] = BOSS_PIECES, pw = AV_HALF_W * 2 / nx, ph = AV_HALF_H * 2 / ny;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
         const x0 = x - AV_HALF_W + i * pw, y0 = y - AV_HALF_H + j * ph;
-        const f = this.add(rectFrag(x0, y0, x0 + pw, y0 + ph, BOSS_FILL, BOSS_OUTLINE));
+        const f = this.add(rectFrag(x0, y0, x0 + pw, y0 + ph, rng.choice(SHADOW_COLORS), "#000000"));   // [本家106] 影の自機の色
         const ang = Math.atan2(f.cy - y, f.cx - x) + between(-0.5, 0.5), sp = between(...BOSS_BURST_SPEED);
         f.startFall(0, Math.cos(ang) * sp, Math.sin(ang) * sp - 3, between(-0.3, 0.3), 0.35, 70);
         this.frags.push(f);
@@ -458,6 +469,8 @@
       if (this.held("a", "left") || tk.a) move -= 1;
       if (this.held("d", "right") || tk.d) move += 1;
       this.idle = move ? 0 : this.idle + 1;
+      p.moving = move !== 0;
+      if (move) p.face = move > 0 ? "R" : "L";
       p.x = Math.max(this.leftX + AV_HALF_W, Math.min(this.rightX - AV_HALF_W, p.x + move * AV_MOVE_SPEED));
       // 重力と地面(2つの盤面の床と、その間の橋)
       p.vy = Math.min(AV_MAX_FALL, p.vy + AV_GRAVITY);
@@ -492,7 +505,61 @@
     }
     update7() {
       if (this.t === AUTH_AT) FX.cue("auth");
+      if (this.t >= TF_START) this.updateTransform(this.t - TF_START);
       if (this.t >= REBUILD_AT) { this.startRebuild(); this.go(8); }
+    }
+    // ---------------- [本家106] 変身: 浮く → 黒いエネルギーが集まる → 黒い玉 → 弾けてボスの姿に ----------------
+    updateTransform(t) {
+      const p = this.player;
+      if (!this.tf) {
+        const [x0, , x1] = this.C.rect;
+        this.tf = { sx: p.x, sy: p.y, tx: Math.max(x0 + AV_HALF_W + 20, Math.min(x1 - AV_HALF_W - 20, p.x)), parts: [], ring: 0, burst: false, cracks: null };
+        p.moving = false;
+      }
+      const tf = this.tf, groundY = this.floorY - AV_HALF_H;
+      if (t <= TF_RISE_FRAMES) {
+        const k = easeInOut(t / TF_RISE_FRAMES);
+        p.x = tf.sx + (tf.tx - tf.sx) * k; p.y = tf.sy + (groundY - TF_RISE_PX - tf.sy) * k;
+      } else if (t < TF_BURST_AT + TF_HOVER) {
+        p.y = groundY - TF_RISE_PX + 3 * Math.sin(t * 0.08);   // ふわふわ
+      } else if (t <= TF_BURST_AT + TF_HOVER + TF_DESCEND_FRAMES) {
+        const k = easeInOut((t - TF_BURST_AT - TF_HOVER) / TF_DESCEND_FRAMES);
+        p.y = groundY - TF_RISE_PX * (1 - k);
+        if (t === TF_BURST_AT + TF_HOVER + TF_DESCEND_FRAMES) { p.y = groundY; FX.onPlayerLand(p.x, this.floorY, AV_HALF_W, 9.0); FX.shake(6, 10); }
+      }
+      if (t === TF_GATHER_AT) FX.cue("rumble");
+      // 黒いエネルギー: 遠くから玉の中心へ吸い込まれていく(上限あり)
+      if (TF_GATHER_AT <= t && t < TF_BURST_AT - 12 && tf.parts.length < TF_PARTS_MAX) {
+        for (let i = 0; i < TF_PARTS_PER_FRAME; i++)
+          tf.parts.push({ a: between(0, TAU), d: between(...TF_PART_DIST), sp: between(1.5, 3.0), len: between(14, 34), curl: between(-0.025, 0.025) });
+      }
+      for (const q of tf.parts) { q.sp *= 1.07; q.d -= q.sp; q.a += q.curl; }
+      tf.parts = tf.parts.filter(q => q.d > 10);
+      if (t === TF_ORB_SHAKE_AT) {   // 玉に走る赤いひび(形は最初に決めておく)
+        tf.cracks = [];
+        for (let i = 0; i < 7; i++) {
+          const a = TAU * i / 7 + between(-0.3, 0.3), pts = [[0.15, 0]];
+          for (const rr of [0.45, 0.75, 1.0]) pts.push([rr, between(-0.25, 0.25)]);
+          tf.cracks.push([a, pts]);
+        }
+      }
+      if (t === TF_BURST_AT) this.burstOrb();
+      if (tf.ring > 0) tf.ring -= 1;
+    }
+    burstOrb() {
+      const p = this.player, tf = this.tf;
+      tf.burst = true; tf.parts = []; tf.ring = TF_RING_FRAMES;
+      p.who = "boss100"; p.face = "L";   // ボスの姿に(左の盤面の挑戦者の方を向く)
+      this.setBossColor();
+      this.flash = BOSS_FLASH_FRAMES; this.recolorFlash = RECOLOR_FLASH;
+      FX.shake(...BOSS_BOOM_SHAKE); FX.cue("recolor");
+      for (let i = 0; i < TF_SHARDS; i++) {
+        const sz = between(6, 15), oy = p.y - TF_ORB_LIFT;
+        const f = rectFrag(p.x - sz / 2, oy - sz / 2, p.x + sz / 2, oy + sz / 2, rng.choice([TF_DARK, TF_DARK, "#1a0a10", TF_CRIMSON]), "#3a0a14");
+        const ang = between(0, TAU), sp = between(5, 14);
+        f.startFall(0, Math.cos(ang) * sp, Math.sin(ang) * sp - 2, between(-0.3, 0.3), 0.3, 55);
+        this.frags.push(f); this.tfShards.push(f);
+      }
     }
 
     // ---------------- 緑のプログラムの背景(横書きのコードの行が、下から上へ流れる) ----------------
@@ -576,10 +643,10 @@
       p.y = this.floorY - AV_HALF_H; p.vy = 0;
       this.core = null;
     }
-    setBossColor() { const p = this.player; p.fill = BOSS_FILL; p.outline = BOSS_OUTLINE; p.w = BOSS_OUTLINE_W; }
+    setBossColor() { const p = this.player; p.fill = BOSS_FILL; p.outline = BOSS_OUTLINE; p.w = BOSS_OUTLINE_W; p.who = "boss100"; p.face = "L"; }   // [本家106]
     dropChallenger() { const [x0, , x1] = this.P.rect; this.challenger = { x: (x0 + x1) / 2, y: -AV_HALF_H * 2, vy: 0, landed: false, landT: null }; }
     update8() {
-      if (this.t === RECOLOR_AT) { FX.cue("recolor"); this.setBossColor(); this.recolorFlash = RECOLOR_FLASH; FX.shake(6, 10); }
+      if (this.t === RECOLOR_AT && this.player.who !== "boss100") { FX.cue("recolor");   /* [本家106] ふつうは変身で、もう変わっている */ this.setBossColor(); this.recolorFlash = RECOLOR_FLASH; FX.shake(6, 10); }
       if (this.t === CHALLENGER_AT) this.dropChallenger();
       const ch = this.challenger;
       if (ch && !ch.landed) {
@@ -600,6 +667,7 @@
       if (this.phase === 9) return;
       for (const f of this.all) f.dead = true;
       this.all = []; this.frags = []; this.walls = []; this.statics = []; this.bridge = []; this.rain = null;
+      this.tf = null; this.tfShards = [];   // [本家106]
       this.layoutFrags(false);
       this.boss.visible = false; this.core = null;
       const p = this.player, [x0, , x1] = this.C.rect;
@@ -623,6 +691,61 @@
     avatarRect(x, y, fill, outline, w = 2, dx = 0, dy = 0) {
       TK.rect(x - AV_HALF_W + dx, y - AV_HALF_H + dy, x + AV_HALF_W + dx, y + AV_HALF_H + dy, { fill, outline, width: w });
     }
+    // [本家106] ドット絵で描く(足もとを当たり判定の下端に)。描けたら true。
+    //   white: 0〜1。白く光る強さ(本家と同じく、白い絵を出すフレームの割合で表す)
+    sprite(who, st, face, x, y, dx = 0, dy = 0, white = 0) {
+      const w = white > 0.05 && (white >= 0.9 || (this.frame % 4) < Math.round(white * 4));
+      return PSPRITE.drawPose(TK.ctx, who, st, face, Math.round(x + dx), Math.round(y + AV_HALF_H + dy), w);
+    }
+    playerState() {
+      const p = this.player;
+      if (this.phase === 2) return p.landed ? "idle" : "fall";
+      if (this.phase === 6) {
+        if (!p.grounded) return p.vy < 0 ? "rise" : "fall";
+        if (p.moving) return RUN_ORDER[Math.floor(this.frame / RUN_FRAMES_PER_STEP) % 4];
+        return "idle";
+      }
+      if (this.phase === 7 && this.tf) {
+        const t = this.t - TF_START;
+        if (t < TF_BURST_AT) return "rise";
+        if (t < TF_BURST_AT + TF_HOVER) return "air";
+        if (t < TF_BURST_AT + TF_HOVER + TF_DESCEND_FRAMES) return "fall";
+      }
+      return "idle";
+    }
+    // [本家106] 黒いエネルギー・黒い玉・弾けた赤い輪
+    drawTransform() {
+      const tf = this.tf;
+      if (!tf || this.phase !== 7) return;
+      const t = this.t - TF_START, [px, py] = this.pos("player", this.player), g = TK.ctx;
+      let ox = px, oy = py - TF_ORB_LIFT;
+      for (const q of tf.parts) {
+        const ca = Math.cos(q.a), sa = Math.sin(q.a);
+        const pts = [ox + ca * (q.d + q.len), oy + sa * (q.d + q.len), ox + ca * q.d, oy + sa * q.d];
+        TK.line(pts, { fill: TF_DARK, width: 4 }); TK.line(pts, { fill: TF_CRIMSON, width: 1 });
+      }
+      if (TF_ORB_AT <= t && t < TF_BURST_AT) {
+        const r = TF_ORB_R * easeOut((t - TF_ORB_AT) / TF_ORB_GROW);
+        if (t >= TF_ORB_SHAKE_AT) { const amp = 5 * (t - TF_ORB_SHAKE_AT) / (TF_BURST_AT - TF_ORB_SHAKE_AT); ox += between(-amp, amp); oy += between(-amp, amp); }
+        const pulse = 0.5 + 0.5 * Math.sin(this.frame * 0.25), ra = r * (1.3 + 0.1 * pulse);
+        TK.oval(ox - ra, oy - ra, ox + ra, oy + ra, { fill: "#2a0010", outline: "", stipple: "gray50" });
+        TK.oval(ox - r, oy - r, ox + r, oy + r, { fill: TF_DARK, outline: TF_CRIMSON, width: 3 });
+        const rot = this.frame * 6, rs = r * 0.68;   // 中でうずまく赤い筋(本家の create_arc: 反時計回りの角度)
+        g.strokeStyle = TF_CRIMSON; g.lineWidth = 2;
+        for (let i = 0; i < 3; i++) {
+          const st = (rot + 120 * i) * Math.PI / 180;
+          g.beginPath(); g.arc(ox, oy, rs, -st, -(st + 55 * Math.PI / 180), true); g.stroke();
+        }
+        if (t >= TF_ORB_SHAKE_AT && tf.cracks) {
+          const n = 1 + Math.trunc(tf.cracks.length * (t - TF_ORB_SHAKE_AT) / (TF_BURST_AT - TF_ORB_SHAKE_AT));
+          for (const [a, pts] of tf.cracks.slice(0, n)) TK.line(pts.flatMap(([rr, da]) => [ox + Math.cos(a + da) * r * rr, oy + Math.sin(a + da) * r * rr]), { fill: TF_RED, width: 2 });
+        }
+      }
+      if (tf.ring > 0) {
+        const k = 1 - tf.ring / TF_RING_FRAMES, rr = 20 + 190 * easeOut(k);
+        TK.oval(ox - rr, oy - rr, ox + rr, oy + rr, { fill: "", outline: mix(TF_RED, BG, k), width: Math.max(1, Math.round(7 * (1 - k))) });
+      }
+    }
     drawBoss() {
       const b = this.boss;
       if (!b.visible) return;
@@ -638,13 +761,15 @@
         }
       }
       const [bx, by] = this.pos("boss", b);
-      this.avatarRect(bx, by, mix(BOSS_FILL, "#ffffff", white), BOSS_OUTLINE, BOSS_OUTLINE_W, dx, dy);
+      const bst = (this.phase === 2 && !b.landed) ? "fall" : "idle";
+      if (!this.sprite("boss100", bst, "L", bx, by, dx, dy, white))   // [本家106] 影の自機の絵
+        this.avatarRect(bx, by, mix(BOSS_FILL, "#ffffff", white), BOSS_OUTLINE, BOSS_OUTLINE_W, dx, dy);
       const crackLines = [
         [[-4, -AV_HALF_H], [3, -12], [-5, 2], [2, 14]],
         [[AV_HALF_W, -6], [4, 0], [9, 10], [0, AV_HALF_H]],
         [[-AV_HALF_W, 8], [-6, 12], [-10, 22], [-3, AV_HALF_H]],
       ];
-      for (let i = 0; i < cracks; i++) TK.line(crackLines[i].flatMap(([px, py]) => [bx + px + dx, by + py + dy]), { fill: "#7a4a00", width: 2 });
+      for (let i = 0; i < cracks; i++) TK.line(crackLines[i].flatMap(([px, py]) => [bx + px + dx, by + py + dy]), { fill: TF_RED, width: 2 });   // [本家106] 影の自機に走る赤いひび
     }
     drawCore() {
       const co = this.core;
@@ -680,6 +805,11 @@
         if (glow > 0) { const r = AV_HALF_H + 18 * glow; TK.oval(x - r, y - r, x + r, y + r, { fill: CORE_GLOW, outline: "", stipple: "gray25" }); }
         fill = mix(fill, "#ffffff", glow * 0.8);
       }
+      // [本家106] ドット絵で。黒い玉に包まれている間は描かない
+      let white = this.recolorFlash > 0 ? this.recolorFlash / RECOLOR_FLASH : 0;
+      if (this.phase === 7 && this.core && this.core.absorb) white = Math.max(white, Math.max(0, 1 - Math.abs(this.t - ABSORB_FRAMES) / 30) * 0.8);
+      if (this.phase === 7 && this.tf) { const t = this.t - TF_START; if (TF_ORB_AT + TF_ORB_GROW * 0.6 <= t && t < TF_BURST_AT) return; }
+      if (this.sprite(p.who, this.playerState(), p.face, x, y, 0, 0, white)) return;
       this.avatarRect(x, y, fill, p.outline, p.w);
     }
     drawArrow() {
@@ -729,9 +859,15 @@
       this.drawRain();                       // 緑のプログラムの背景は一番奥
       for (const f of this.all) f.draw();    // 盤面の線・ブロック・橋など(作った順)
       this.drawBoss();
-      if (this.challenger) { const [x, y] = this.pos("challenger", this.challenger); this.avatarRect(x, y, CHALLENGER_FILL, CHALLENGER_OUTLINE, CHALLENGER_OUTLINE_W); }
+      if (this.challenger) {
+        const [x, y] = this.pos("challenger", this.challenger);
+        if (!this.sprite("player", this.challenger.landed ? "idle" : "fall", "R", x, y))   // [本家106]
+          this.avatarRect(x, y, CHALLENGER_FILL, CHALLENGER_OUTLINE, CHALLENGER_OUTLINE_W);
+      }
       this.drawCore();                       // [本家93] コアはプレイヤーの後ろ
       this.drawPlayer();
+      this.drawTransform();                  // [本家106]
+      if (this.tfShards.length) { for (const f of this.tfShards) f.draw(); if (this.frame % 30 === 0) this.tfShards = this.tfShards.filter(f => !f.dead); }
       this.drawArrow();
       FX.drawLandDust();
       this.drawAuth();

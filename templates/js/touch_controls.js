@@ -24,6 +24,8 @@
   // パネルが効くシーン(タイトル・ポーズ・ゲームオーバーなどでは何もしない)
   const PANEL_SCENES = ["game", "tutorial", "boss_10f", "boss_20f", "boss_30f", "boss_40f", "boss_50f", "boss_60f", "boss_70f", "boss_80f", "boss_90f", "boss_100f"];
   const panelActive = () => !!state && PANEL_SCENES.includes(scene);
+  // [本家106] エンドロールの積み上げあそびは、ブロック操作のボタン(移動・回転・ソフトドロップ)で遊べる
+  const blockPanelActive = () => panelActive() || (scene === "ending_credits" && !!credits100 && !!credits100.stack);
 
   // ---------- 仮想キー(押している仮想キーを覚えておき、離すときに必ず離す) ----------
   const held = new Set();
@@ -31,7 +33,7 @@
   function vkUp(sym) { if (!held.has(sym)) return; held.delete(sym); handleKeyUp(sym); }
   function vkTap(sym) { handleKeyDown(sym, false); handleKeyUp(sym); }
   // パネルが効かないシーン(タイトル・ゲームオーバーなど)へ移ったら、押しっぱなしの仮想キーを離す
-  setInterval(() => { if (!panelActive() && held.size) { for (const k of [...held]) vkUp(k); hideStick(); playerPointerId = null; } }, 100);
+  setInterval(() => { if (!blockPanelActive() && held.size) { for (const k of [...held]) vkUp(k); hideStick(); playerPointerId = null; } }, 100);
   // 60Fの水流が上向きのときは、↓がハードドロップ・↑が加速になる(キーボードと同じ)
   const upward = () => scene === "boss_60f" && bossSys.isBoss60UpwardActive();
 
@@ -89,7 +91,7 @@
   // ---------- ブロック操作パネル ----------
   // 押した瞬間だけのボタン(回転・ハードドロップ・コンボブロック)
   function bindTap(el, symFn) {
-    el.addEventListener("pointerdown", e => { e.preventDefault(); if (panelActive()) vkTap(symFn()); });
+    el.addEventListener("pointerdown", e => { e.preventDefault(); if (blockPanelActive()) vkTap(symFn()); });
   }
   bindTap(padRotL, () => "q");
   bindTap(padRotR, () => "e");
@@ -100,7 +102,7 @@
     let sym = null;
     el.addEventListener("pointerdown", e => {
       e.preventDefault();
-      if (!panelActive()) return;
+      if (!blockPanelActive()) return;
       el.setPointerCapture(e.pointerId);
       sym = symFn(); vkDown(sym);
     });

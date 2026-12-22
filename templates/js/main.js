@@ -38,6 +38,8 @@ function resetGame() {
   deathPending = false;   // [本家98]
   FX.reset();   // [演出] 前のプレイの演出を残さない
   runStats = newRunStats();   // [本家92][本家99] エンドロールに出す記録
+  PSPRITE.reset();   // [本家101] 自機の絵の向き・走りのコマを最初に戻す
+  debugEndingWait = null;   // [本家106]
 }
 resetGame();
 
@@ -90,6 +92,9 @@ function withInterpolated(alpha, fn) {
 // [演出] ゲームオーバーの演出用: 画面に描かれていた盤面(置いたブロック・落下ブロック)とプレイヤー
 let _gameOnCanvas = false, _lastBlockCount = 0;
 // ---- [本家79] 画面に描かれている盤面を写し取る(ボスのステージを崩す・突入前の盤面を見せる) ----
+// [本家107] 70F: ラインより上にいる間、何ステップごとにボスへブロックを飛ばすか・何個に1回当たった音を鳴らすか
+const BOSS70_FLY_EVERY = 15, BOSS70_FLY_SOUND_EVERY = 4, BOSS70_FLY_COLORS = ["#66ff99", "#00eeff", "#ffcc00", "#ff66cc"];
+const boss70Fly = { above: 0 };
 const BOSS_SCENE_FLOORS = { boss_10f: 10, boss_20f: 20, boss_30f: 30, boss_40f: 40, boss_50f: 50, boss_60f: 60, boss_70f: 70, boss_80f: 80, boss_90f: 90 };
 function cellPiece(x, y, fill, outline) {
   const x0 = GAME_LEFT + x * GRID_SIZE, y0 = GAME_TOP + y * GRID_SIZE;
@@ -149,7 +154,26 @@ function renderFrame(alpha) {
   try { renderScene(alpha); } finally { FX.endRender(ctx); }
 }
 
+// [本家104][本家107] 画面の写し(ボス突入の暗転中・ポーズ中に、その瞬間の画面をそのまま見せる)
+const _screenShots = {};
+function captureScreen(name) {
+  let c = _screenShots[name];
+  if (!c) { c = _screenShots[name] = document.createElement("canvas"); c.width = SCREEN_WIDTH; c.height = SCREEN_HEIGHT; }
+  const g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, 0);
+  c.valid = true;
+}
+function drawScreenShot(g, name) {
+  const c = _screenShots[name];
+  if (!c || !c.valid) return false;
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, 0, 0); g.restore();   // 揺れのずらしは掛けない(写した時の見た目のまま)
+  return true;
+}
+
 function renderScene(alpha) {
+  if (FX.introHoldPrevious() && (FX_PLAYABLE_SCENES.includes(scene) || scene === "boss_100f") && drawScreenShot(ctx, "intro")) {
+    FX.drawSequenceOverlay(SCREEN_WIDTH, SCREEN_HEIGHT);   // [本家104] 闇が閉じるところだけ描く
+    return;
+  }
   if (scene === "title") drawTitle(ctx);
   else if (scene === "quit") drawQuit(ctx);
   else if (scene === "boss_100f") withInterpolated(alpha, () => FX100.draw(ctx, SCREEN_WIDTH, SCREEN_HEIGHT));   // [Web版] スマホの縦画面でも遊べるようにした(操作パネルは touch_controls.js)
@@ -162,7 +186,10 @@ function renderScene(alpha) {
       FX.drawGameOver();
     } else drawGameover(ctx, state.score, state.floor);
   }
-  else if (scene === "pause") { if (prevScene === "boss_100f") battle100f.draw(ctx); else drawGame(ctx, state, fb, player, beam); drawPause(ctx); }
+  else if (scene === "pause") {   // [本家107] ポーズ中は、ポーズした瞬間の画面をそのまま止めて見せる(盤面は描き直さない)
+    if (!drawScreenShot(ctx, "pause")) { if (prevScene === "boss_100f") battle100f.draw(ctx); else drawGame(ctx, state, fb, player, beam); }
+    drawPause(ctx);
+  }
   else {
     // [本家81] 化学反応の再生中は、写し取った途中の盤面を描く(描く間だけ差し替え、すぐ戻す)
     const shown = FX.reactionDisplay();
@@ -177,6 +204,12 @@ function renderScene(alpha) {
 function gameStep() {
   savePrevPositions();   // 補間用: このステップの前の位置
   gameStepInner();
+  // [本家101][本家105] 自機の絵の向き・走りのコマ(60Fで水流が上向きの間は上下反転)。[本家102] ボスの待機モーション
+  if (FX_PLAYABLE_SCENES.includes(scene)) {
+    PSPRITE.step(player, scene === "boss_60f" && bossSys.isBoss60UpwardActive() && !bossSys.isBoss60Transition());
+    if (scene.startsWith("boss_")) BPORTRAIT.step();
+    else BPORTRAIT.preload(Math.ceil(state.floor / 10) * 10);   // [本家104][本家107] 次のボスの絵を先に読んでおく
+  }
   // [演出] 画面の揺れ(プレイ中のシーン以外では揺らさない)と、このステップに貯まった音の合図
   FX.computeView(FX_PLAYABLE_SCENES.includes(scene) || scene === "boss_100f" || scene === "ending_100f");
   playCues(FX.popCues());
@@ -184,6 +217,9 @@ function gameStep() {
   if (state && state.nextSerial !== _lastLockSerial) { if (state.nextSerial > _lastLockSerial) SOUND.play("lock"); _lastLockSerial = state.nextSerial; }
   SOUND.updateBgm(scene, GAME_STEP_MS);   // シーンに合った BGM にする
   trackRunStats();   // [本家99]
+  // アンケート用: 一番上まで行った階(タイトルの「100F BOSS に挑戦」は数えない)
+  if ((FX_PLAYABLE_SCENES.includes(scene) && scene !== "tutorial") || (scene === "boss_100f" && b100FromGame)) surveyMaxFloor = Math.max(surveyMaxFloor, state.floor);
+  if (scene === "ending_100f" && !endingDebug) surveyCleared = true;
 }
 
 // [本家99] ステップごとに1回。エンドロールに出す数のうち、見ているだけで数えられるもの
@@ -293,7 +329,14 @@ function gameStepInner() {
       if (scene === "boss_20f") { bossSys.bossTimer--; if (bossSys.bossTimer <= 0) scene = "gameover"; }
       else if (scene === "boss_30f") {
         let pGx = Math.floor((player.x - GAME_LEFT) / GRID_SIZE);
+        const beamBefore = bossSys.bigBeamPhase;
         let res = bossSys.update_boss30_logic(state, pGx, player.invincible);
+        // [本家105] 盤面全体の大ビーム: 予告の音、発射の光(壁の列を除く全部)と音
+        if (beamBefore === "none" && bossSys.bigBeamPhase === "warning") FX.cue("beam_warn");
+        else if (beamBefore === "warning" && bossSys.bigBeamPhase === "firing") {
+          FX.onLaserFire(Array.from({ length: MAP_WIDTH - 2 }, (_, i) => i + 1), [], GRID_SIZE, GAME_LEFT, GAME_TOP, GAME_RIGHT, GAME_BOTTOM);
+          FX.cue("beam");
+        }
         if (res === "damage") { applyPlayerDamage(player); flushLineClearQueue(state, false); }
         else if (res === "beam_clear") { flushLineClearQueue(state, false); }
         else if (res === "victory") requestBossVictory(31, 30);
@@ -324,7 +367,17 @@ function gameStepInner() {
           updateBeam(beam, player, 360);
         }
       } else if (scene === "boss_70f") {
+        const timerBefore = bossSys.boss70.winTimer;
         let res = bossSys.updateBoss70Logic(state, player);
+        // [本家107] 緑のラインより上にいる間は、自機からボスへ小さなブロックを飛ばす(演出だけ)
+        if (res === "running" && bossSys.boss70.winTimer < timerBefore) {
+          const n = ++boss70Fly.above;
+          if (n % BOSS70_FLY_EVERY === 1) {
+            const hh = player.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
+            FX.onBossHit([[player.x, player.y - hh, FX.pick(BOSS70_FLY_COLORS)]], bossPortraitRect(), null,
+              Math.floor(n / BOSS70_FLY_EVERY) % BOSS70_FLY_SOUND_EVERY === 0 ? "boss_damage" : null);
+          }
+        }
         if (res === "damage") { applyPlayerDamage(player); flushLineClearQueue(state, false); }
         else if (res === "victory") requestBossVictory(71, 70);
         else if (res === "phase_advance") { flushLineClearQueue(state, false); }
@@ -363,6 +416,7 @@ function gameStepInner() {
     // [本家79] ボス突入: 元の盤面を写し取ってから、暗転とカットインを始める
     if (sceneBeforeLogic === "game" && scene !== "game" && BOSS_SCENE_FLOORS[scene]) {
       const f = BOSS_SCENE_FLOORS[scene];
+      captureScreen("intro");   // [本家104] 闇が閉じるまで、今の画面をそのまま見せる
       FX.startBossIntro(BOSS_NAMES[f], captureSavedStage(), BOSS_GOALS[f] || null);
     }
     // [演出] 演出の時間を1ステップ進める(ポーズ中はここを通らないので止まる)
@@ -419,6 +473,22 @@ function startFromFloor(n) {
   if (n >= ATTR_FIRST_NORMAL_FLOOR) { state.nextBlockAttribute = fb._pickAttribute(state); fb.attribute = fb._pickAttribute(state); }
   scene = "game";
 }
+// [本家106] 動作確認用の裏コマンド:「101」+ Enter = 100Fに入ってすぐ勝ったことにしてエンディング /「102」+ Enter = エンドロールだけ
+//   [本家107] 裏コマンドのエンディングでは、エンドレスモードを解禁しない(アンケートの「100Fクリア」にも数えない)
+const ENDING_SHORTCUT = 101, CREDITS_SHORTCUT = 102, ENDING_SHORTCUT_WAIT = 20;
+var debugEndingArmed = false, debugEndingWait = null, endingDebug = false;   // var: resetGame() より前に使えるように
+function startEndingShortcut() {
+  resetGame(); markBossesClearedBelow(100);
+  state.floor = 100; state.notifiedFloor = 100; state.floorLines = 0;
+  scene = "game";
+  debugEndingArmed = true;   // 100Fに入った時(enterBoss100FFromGame)に、カットインを飛ばして待ち始める
+}
+function startCreditsShortcut() {
+  resetGame(); FX.reset();
+  endingRecord = null; endingDebug = true;
+  if (!creditsSeconds) creditsSeconds = CREDITS.CREDITS_SECONDS;
+  startCredits100();
+}
 function handleTitleCommandKey(e) {
   const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
   if (m) { if (titleCmd.length < 3) titleCmd += m[1]; return; }
@@ -426,6 +496,8 @@ function handleTitleCommandKey(e) {
   if (e.code === "Enter" || e.code === "NumpadEnter") {
     const n = parseInt(titleCmd, 10); titleCmd = "";
     if (n >= 1 && n <= 100) startFromFloor(n);
+    else if (n === ENDING_SHORTCUT) startEndingShortcut();     // [本家106] エンディングだけを見る
+    else if (n === CREDITS_SHORTCUT) startCreditsShortcut();   // [本家106] エンドロールだけを見る
     return;
   }
   if (e.code === "Escape") titleCmd = "";
@@ -445,7 +517,7 @@ function handleKeyDown(sym, repeat = false) {
   if (scene === "ending_100f") { if (ending100 && !repeat) ending100.onKey(sym, true); return; }
   if (scene === "ending_credits") { if (credits100 && !repeat) credits100.onKey(sym, true); return; }
   if (scene === "pause") { if (sym === "escape") { scene = prevScene; SOUND.play("pause_close"); /* [本家96] ピポッ */ } return; }
-  if (sym === "escape") { prevScene = scene; scene = "pause"; SOUND.play("pause_open"); /* [本家96] ポピッ */ if (battle100f.active) battle100f.releaseAll(); return; }
+  if (sym === "escape") { captureScreen("pause"); prevScene = scene; scene = "pause"; SOUND.play("pause_open"); /* [本家96] ポピッ */ if (battle100f.active) battle100f.releaseAll(); return; }
   if (scene === "boss_100f") { if (FX.isFrozen() && FX.SEQ_SKIP_KEYS.includes(sym)) { FX.skip(); return; } const pcur = battle100f.player && battle100f.player.cur, before = (pcur && (sym === "q" || sym === "e")) ? JSON.stringify(pcur.shape) : null; battle100f.onKeyDown(sym, repeat); if (before !== null && battle100f.player.cur && JSON.stringify(battle100f.player.cur.shape) !== before) SOUND.play("rotate"); return; }
   // [演出] ヒットストップ中: 押しっぱなしの状態(移動・しゃがみ・高速落下)だけ記録し、
   // ハードドロップ・回転・ジャンプ・コンボブロック等の「押した瞬間」の操作は捨てる(本家と同じ)
@@ -557,18 +629,52 @@ function mouseTutorialAllows(keys) {
 }
 function mouseBlockMoveAllowed(dir) { return FX_PLAYABLE_SCENES.includes(scene) && !MOUSE_NO_BLOCK_SCENES.includes(scene) && mouseTutorialAllows([dir]); }
 
+// ---------------- アンケート ----------------
+// このページを開いてから一番上まで行った階(チュートリアルは数えない)と、100Fをクリアしたか
+let surveyMaxFloor = 0, surveyCleared = false;
+function surveyDevice() {
+  const ua = navigator.userAgent || "";
+  if (/iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return "タブレット";
+  if (/iPhone|iPod|Android.*Mobile|Mobile/i.test(ua)) return "スマホ";
+  return "PC";
+}
+function surveyFloorChoice() {
+  if (surveyCleared || saveState.endless_unlocked) return "100Fクリア";
+  const f = surveyMaxFloor;
+  if (f <= 0 || f >= 100) return null;   // まだ遊んでいない・100Fで負けた(選択肢に無い)は、本人に選んでもらう
+  if (f <= 9) return "〜9F";
+  if (f <= 29) return "10〜29F";
+  if (f <= 49) return "30〜49F";
+  if (f <= 69) return "50〜69F";
+  if (f <= 89) return "70〜89F";
+  return "90〜99F";
+}
+function surveyUrl() {
+  const p = new URLSearchParams({ usp: "pp_url" });
+  p.set(SURVEY_ENTRY_ENV, surveyDevice());
+  const fl = surveyFloorChoice();
+  if (fl) p.set(SURVEY_ENTRY_FLOOR, fl);
+  return `${SURVEY_FORM_URL}?${p.toString()}`;
+}
+
 canvas.addEventListener("mousedown", e => {
   e.preventDefault(); const { x, y } = getCanvasPos(e);
   if (scene === "ending_100f") { if (ending100) ending100.onClick(); return; }   // [本家92] 最後の「PRESS ANY KEY」はクリックでも
   if (scene === "ending_credits") { if (credits100) credits100.onClick(); return; }
+  if (e.button === 0 && scene === "pause") {
+    // [Web版] 音量の −/＋。効果音は変えた後の音量で「ピッ」と鳴らす(BGMはそのまま聞こえる)
+    for (const kind of ["bgm", "se"]) for (const [d, tag] of [[-1, `btn_vol_${kind}_minus`], [1, `btn_vol_${kind}_plus`]]) {
+      if (hitBtn(tag, x, y)) { SOUND.setLevel(kind, SOUND.level(kind) + d); SOUND.play("select"); return; }
+    }
+  }
   if (e.button === 0) {
     // [本家95/96] ボタンの音(ポーズを閉じるボタンだけ「ピポッ」)
     if (hitBtn("btn_resume", x, y)) SOUND.play("pause_close");
     else if (Object.keys(_btnRects).some(t => hitBtn(t, x, y))) SOUND.play("select");
-    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f", x, y)) { startBoss100F(MAX_HP); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(SURVEY_FORM_URL, "_blank"); } return; }
+    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f", x, y)) { startBoss100F(MAX_HP); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(surveyUrl(), "_blank"); } return; }
     if (scene === "pause") { if (hitBtn("btn_resume", x, y)) scene = prevScene; else if (hitBtn("btn_retry_pause", x, y)) { if (prevScene === "boss_100f") { if (b100FromGame) { resetGame(); scene = "game"; } else startBoss100F(MAX_HP); return; } resetGame(); if (prevScene === "tutorial") { tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else scene = "game"; } else if (hitBtn("btn_home_pause", x, y)) scene = "title"; else if (hitBtn("btn_quit_pause", x, y)) { quitGame(); } return; }
     if (scene === "gameover" && FX.gameOverActive()) { FX.skipGameOver(); return; }   // [演出] 演出中のクリックは、演出を飛ばすだけ
-    if (scene === "gameover") { if (hitBtn("btn_retry_go", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_load_go", x, y)) { loadCheckpoint(); runStats.continues += 1; /* [本家99] コンティニュー回数 */ } else if (hitBtn("btn_home_go", x, y)) scene = "title"; else if (hitBtn("btn_quit_go", x, y)) { quitGame(); } else if (hitBtn("btn_survey_go", x, y)) { window.open(SURVEY_FORM_URL, "_blank"); } return; }
+    if (scene === "gameover") { if (hitBtn("btn_retry_go", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_load_go", x, y)) { loadCheckpoint(); runStats.continues += 1; /* [本家99] コンティニュー回数 */ } else if (hitBtn("btn_home_go", x, y)) scene = "title"; else if (hitBtn("btn_quit_go", x, y)) { quitGame(); } else if (hitBtn("btn_survey_go", x, y)) { window.open(surveyUrl(), "_blank"); } return; }
     if (scene === "boss100f_end") { if (hitBtn("btn_retry_b100", x, y)) startBoss100F(MAX_HP); else if (hitBtn("btn_home_b100", x, y)) scene = "title"; return; }
     if (scene === "boss_100f") return;
     if (mouseBlockMoveAllowed("left")) { if (!bms.leftHeld) { bms.leftHeld = true; bms.holdFrames = 0; bms.repeatAcc = 0; } bms.rightHeld = false; }

@@ -7,9 +7,21 @@ function drawBossPortrait(ctx) {
   const [dx, dy, hitT, sx, sy] = FX.bossPortraitPose();
   const w = (x1 - x0) * sx, h = (y1 - y0) * sy, cx = (x0 + x1) / 2 + dx, baseY = y1 + dy;   // つぶれるときは下辺を基準にする
   TK.rect(cx - w / 2, baseY - h, cx + w / 2, baseY, { fill: FX.mixColor("#222233", "#ff3333", hitT * 0.8), outline: FX.mixColor("#ff0000", "#ffffff", hitT), width: 2 + 3 * hitT });
+  // [本家102] ドット絵の立ち絵(読めていれば)。[本家103] 40Fはレーザーの予告・発射に合わせて攻撃のコマ
+  const floor = BOSS_SCENE_FLOORS[scene];
+  if (floor && BPORTRAIT.draw(ctx, floor, cx, baseY, hitT, sy, bossPortraitAttack(floor))) return;
   const bossFile = { boss_10f: "boss10.png", boss_20f: "boss20.png", boss_30f: "boss30.png", boss_40f: "boss40.png", boss_50f: "boss50.png", boss_60f: "boss60.png", boss_70f: "boss70.png", boss_80f: "boss80.png", boss_90f: "boss90.png" }[scene] || "boss_default.png";
   ctx.fillStyle = "white"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
   ctx.fillText("[ BOSS STANDING IMAGE ]", cx, baseY - h / 2 - 5); ctx.fillText(`(assets/${bossFile})`, cx, baseY - h / 2 + 20);
+}
+
+// [本家103] 立ち絵の攻撃モーション用。40Fのレーザーの予告・発射と、その進み具合(0〜1)を読むだけ
+function bossPortraitAttack(floor) {
+  if (floor !== 40 || scene !== "boss_40f") return null;
+  const ph = bossSys.boss40LaserPhase, t = bossSys.boss40Timer;
+  if (ph === "warning") return ["warning", (120 - t) / 60];   // boss40Timer: 120 → 61
+  if (ph === "firing") return ["firing", (60 - t) / 60];      // boss40Timer: 60 → 1
+  return null;
 }
 
 function drawNextBlock(ctx, state) {
@@ -182,13 +194,16 @@ function drawBoss80Stage(ctx, state) {
   if (gr80) FX.drawJumpPad(...gr80);
 }
 
+const BOSS70_LINE_BRIGHT = "#66ff99", BOSS70_LINE_DIM = "#1f7a40", BOSS70_LINE_BLINK_FRAMES = 120;   // [本家107]
+// [本家107] ボス戦の左の文字(大事な数字だけ)
+const BOSS_UI_Y = 260, BOSS_UI_GAP = 50, BOSS_UI_FONT = "bold 24px 'DotGothic16', sans-serif", BOSS_UI_ALERT_FONT = "bold 18px 'DotGothic16', sans-serif";
 function drawBoss70Stage(ctx, state) {
   if (scene !== "boss_70f") return;
   const targetY = (bossSys.boss70.phase === 1) ? GAME_TOP + 7 * GRID_SIZE : GAME_TOP + 5 * GRID_SIZE;
-  ctx.strokeStyle = "#ff3333"; ctx.lineWidth = 4;
+  // [本家107] 目標ライン: 緑の線を、ゆっくり明るく・暗く点滅させる(文字は出さない)
+  const k = 0.5 + 0.5 * Math.sin((globalFrameCount + FX.alpha) * 2 * Math.PI / BOSS70_LINE_BLINK_FRAMES);
+  ctx.strokeStyle = FX.mixColor(BOSS70_LINE_DIM, BOSS70_LINE_BRIGHT, k); ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(GAME_LEFT, targetY); ctx.lineTo(GAME_RIGHT, targetY); ctx.stroke();
-  ctx.fillStyle = "#ff3333"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.textAlign = "left";
-  ctx.fillText(`TARGET LINE (PHASE ${bossSys.boss70.phase})`, GAME_LEFT + 60, targetY - 15);
 
   // 支柱
   ctx.fillStyle = "#222222"; ctx.strokeStyle = "white"; ctx.lineWidth = 2;
@@ -370,8 +385,11 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
   // プレイヤー([演出] ヒットストップ中は、ワープ後のプレイヤーを隠す)
   if (player.blinkVisible && !FX.hidePlayer() && !FX.suppressBoard) {
     const drawHalfH = player.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
-    ctx.fillStyle = player.invincible > 0 ? "#ffaaaa" : "lightgreen"; ctx.fillRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
-    ctx.strokeStyle = "white"; ctx.lineWidth = 1; ctx.strokeRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
+    // [本家101] 自機はドット絵で描く(当たり判定は今まで通りの四角)。絵が読めていない時だけ四角を描く
+    if (!PSPRITE.draw(ctx, player, drawHalfH, player.invincible > 0)) {
+      ctx.fillStyle = player.invincible > 0 ? "#ffaaaa" : "lightgreen"; ctx.fillRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
+      ctx.strokeStyle = "white"; ctx.lineWidth = 1; ctx.strokeRect(player.x - P_HALF_W, player.y - drawHalfH, P_HALF_W * 2, drawHalfH * 2);
+    }
     drawPlayerAttributeIcons(ctx, player.x, player.y - drawHalfH - 16, player.attrState.activeIds());   // 付着中の属性(頭上)
   }
 
@@ -395,91 +413,44 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
 
   // HUD 左側
   const canvasX = Math.floor((40 + GAME_LEFT - 40) / 2); ctx.fillStyle = "white"; ctx.font = "bold 28px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("SCORE", canvasX, GAME_TOP + 80); ctx.fillText(state.score, canvasX, GAME_TOP + 120);
+  if (!scene.startsWith("boss_")) { ctx.fillText("SCORE", canvasX, GAME_TOP + 80); ctx.fillText(state.score, canvasX, GAME_TOP + 120); }   // [本家107] スコアはメインステージだけ
 
-  if (scene === "boss_10f") {
-    ctx.fillStyle = "red"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("BOSS HEALTH", canvasX, GAME_TOP + 240);
-    ctx.fillStyle = "white"; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(`${bossSys.bossHp} / 8 LINES`, canvasX, GAME_TOP + 290);
-  } else if (scene === "boss_20f") {
-    ctx.fillStyle = "yellow"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText("LIMIT TIME", canvasX, GAME_TOP + 240);
-    ctx.fillStyle = (bossSys.bossTimer < 300) ? "red" : "white"; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(bossSys.bossTimer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 290);
-    ctx.fillStyle = "#00eeff"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText("右上の黄色いゴールへ到達せよ！", canvasX, GAME_TOP + 400); ctx.fillText("【クリア特典】 HP全回復", canvasX, GAME_TOP + 430);
-  } else if (scene === "boss_30f") {
-    ctx.fillStyle = "red"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("BOSS HEALTH", canvasX, GAME_TOP + 210);
-    ctx.fillStyle = "white"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`${bossSys.boss30Hp} / 3 SECTIONS`, canvasX, GAME_TOP + 250);   // [本家] 残りセクション(boss30_hp)
-    ctx.fillStyle = "yellow"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("LIMIT TIME", canvasX, GAME_TOP + 300);
-    ctx.fillStyle = "white"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(bossSys.boss30Timer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 340);
-    if (bossSys.trapActive) { ctx.fillStyle = "#ff3333"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("⚠ TRAP ARMED ⚠", canvasX, GAME_TOP + 400); ctx.fillText(`${(bossSys.trapTimer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 440); }
-    // [本家] 大ビームの予告・発射中の表示
-    if (bossSys.bigBeamPhase === "warning") { ctx.fillStyle = "#ff3333"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("⚠ BIG BEAM INBOUND ⚠", canvasX, GAME_TOP + 490); }
-    else if (bossSys.bigBeamPhase === "firing") { ctx.fillStyle = "#ffffff"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("!! BEAM FIRING !!", canvasX, GAME_TOP + 490); }
-    ctx.fillStyle = "#00eeff"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.fillText("青マスをお題通りに埋めろ！", canvasX, GAME_TOP + 540); ctx.fillText("赤マスを埋めると罠ビーム発動", canvasX, GAME_TOP + 570); ctx.fillText("安全地帯は左右両端のみ", canvasX, GAME_TOP + 600);
-  } else if (scene === "boss_40f") {
-    ctx.fillStyle = "yellow"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText("SURVIVAL TIME", canvasX, GAME_TOP + 240);
-    ctx.fillStyle = "white"; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(`SURVIVE: ${(bossSys.bossTimer / 60).toFixed(2)}s`, canvasX, GAME_TOP + 290);
-    ctx.fillStyle = "#00eeff"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText("複合レーザーの猛攻を耐え抜け！", canvasX, GAME_TOP + 400); ctx.fillText("60秒間生存でクリア", canvasX, GAME_TOP + 430);
-  } else if (scene === "boss_50f") {
-    // 【50Fボス専用追加分】左パネル専用UI表示構成
-    let effects = bossSys.getPlayerStatusEffects(state);
-    let phaseNames = {1: "BLUE (R-Invert)", 2: "RED (B-Invert)", 3: "PURPLE (P-Invert)"};
-    ctx.fillStyle = "#ff00ff"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("50F BOSS TASK", canvasX, GAME_TOP + 200);
-    ctx.fillStyle = "white"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`PHASE ${bossSys.boss50Phase} / 3\n[${phaseNames[bossSys.boss50Phase] || "END"}]`, canvasX, GAME_TOP + 240);
-    
-    if (!bossSys.boss50PhaseBlockLocked) {
-      ctx.fillStyle = "yellow"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.fillText("TARGET INBOUND...", canvasX, GAME_TOP + 310);
-    } else {
-      ctx.fillStyle = "#00eeff"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.fillText(`TARGET CELLS\nREMAIN: ${bossSys.boss50TargetRemaining} px`, canvasX, GAME_TOP + 310);
+  // [本家107] ボス戦の左の文字は、大事な数字だけを1〜3行に(ルールの説明は突入時の目標カードで伝える)
+  const uiLine = (row, text, color = "white", alert = false) => {
+    ctx.fillStyle = color; ctx.font = alert ? BOSS_UI_ALERT_FONT : BOSS_UI_FONT; ctx.textAlign = "center";
+    ctx.fillText(text, canvasX, GAME_TOP + BOSS_UI_Y + row * BOSS_UI_GAP + 8);
+  };
+  if (scene === "boss_10f") uiLine(0, `BOSS HP  ${bossSys.bossHp} / 8`, "#ff6666");
+  else if (scene === "boss_20f") { const t = bossSys.bossTimer / 60; uiLine(0, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "white"); }
+  else if (scene === "boss_30f") {
+    uiLine(0, `BOSS HP  ${bossSys.boss30Hp} / 3`, "#ff6666");
+    const t = bossSys.boss30Timer / 60; uiLine(1, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "yellow");
+    if (bossSys.trapActive) uiLine(2, `⚠ TRAP  ${(bossSys.trapTimer / 60).toFixed(2)}s`, "#ff3333", true);
+  } else if (scene === "boss_40f") { const t = bossSys.bossTimer / 60; uiLine(0, `SURVIVE  ${t.toFixed(2)}s`, t < 5 ? "red" : "white"); }
+  else if (scene === "boss_50f") {
+    const effects = bossSys.getPlayerStatusEffects(state);
+    uiLine(0, `PHASE  ${bossSys.boss50Phase} / 3`, "white");
+    if (bossSys.boss50PhaseBlockLocked) uiLine(1, `TARGET  ${bossSys.boss50TargetRemaining}`, "#00eeff");
+    if ((effects.blockReversed || effects.playerReversed) && Math.floor(globalFrameCount / 15) % 2 === 0) {
+      const what = (effects.blockReversed && effects.playerReversed) ? "ALL" : (effects.blockReversed ? "BLOCK" : "PLAYER");
+      uiLine(2, `⚠ ${what} REVERSED`, what === "BLOCK" ? "#0055ff" : "red", true);
     }
-
-    // デバフ警告点滅インジケータ
-    if (Math.floor(Date.now() / 250) % 2 === 0) {
-      ctx.fillStyle = "red"; ctx.font = "bold 16px 'DotGothic16', sans-serif";
-      if (effects.blockReversed && effects.playerReversed) ctx.fillText("⚠ ALL CONTROLS REVERSED ⚠", canvasX, GAME_TOP + 390);
-      else if (effects.blockReversed) { ctx.fillStyle = "#0055ff"; ctx.fillText("⚠ BLOCK MOVE REVERSED ⚠", canvasX, GAME_TOP + 390); }
-      else if (effects.playerReversed) ctx.fillText("⚠ PLAYER MOVE REVERSED ⚠", canvasX, GAME_TOP + 390);
-    }
-
-    ctx.fillStyle = "#aaaacc"; ctx.font = "bold 13px 'DotGothic16', sans-serif";
-    let binst = ["50F BOSS MISSION", "", "各フェーズの特殊形状", "アルファベットブロックを", "ライン消去等で全破壊せよ！", "", "盤面にブロックがある間は", "対応した操作軸が反転デバフ！", "※反転ブロックは回転不可"];
-    binst.forEach((l, i) => ctx.fillText(l, canvasX, GAME_TOP + 450 + i * 22));
-
-    // 【50Fボス専用】このボス戦中に新たに獲得したコンボブロックのみ使用可能
-    let comboY = GAME_TOP + 450 + binst.length * 22 + 20;
-    if (state.boss50ComboEverActivated) {
-      if (state.boss50ComboCount >= 1) { ctx.fillStyle = "#ff4400"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`${state.boss50ComboCount} COMBO!!`, canvasX, comboY); }
-      ctx.fillStyle = "#ffcc00"; ctx.font = "bold 14px 'DotGothic16', sans-serif"; ctx.fillText("COMBO BLOCKS (BOSS)", canvasX, comboY + 32);
-      ctx.fillStyle = "#ffffff"; ctx.font = "bold 32px 'DotGothic16', sans-serif"; ctx.fillText(`${state.boss50ComboBlocks}`, canvasX, comboY + 68);
-      ctx.fillStyle = "#00eeff"; ctx.font = "bold 13px 'DotGothic16', sans-serif"; ctx.fillText("[W] コンボブロック使用", canvasX, comboY + 92);
+    if (state.boss50ComboBlocks > 0) {   // コンボブロックの数(使える操作なので残す)
+      ctx.fillStyle = "#ffcc00"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`COMBO BLOCKS  ${state.boss50ComboBlocks}   [W]`, canvasX, GAME_TOP + 760);
     }
   } else if (scene === "boss_60f") {
-    ctx.fillStyle = "#00aaff"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("60F BOSS TASK", canvasX, GAME_TOP + 220);
-    let flowColor = bossSys.boss60Flow === "down" ? "#00eeff" : "#ff8800";
-    ctx.fillStyle = flowColor; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`FLOW: ${bossSys.getBoss60FlowDisplay()}`, canvasX, GAME_TOP + 260);
-    ctx.fillStyle = "white"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`PHASE ${bossSys.getBoss60PhaseDisplay()}`, canvasX, GAME_TOP + 300);
-    ctx.fillStyle = "#00eeff"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`LINES ${bossSys.getBoss60LinesDisplay()}`, canvasX, GAME_TOP + 340);
-    if (bossSys.isBoss60Transition()) { ctx.fillStyle = "#ff3333"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("⚠ CURRENT SHIFTING! ⚠", canvasX, GAME_TOP + 400); }
-    ctx.fillStyle = "#aaaacc"; ctx.font = "bold 13px 'DotGothic16', sans-serif";
-    let b60 = ["60F BOSS MISSION", "", "水中ステージを攻略せよ！", "", "【下向き水流】", "ブロックは上から落下", "Spaceでジャンプ", "", "【上向き水流】", "ブロックは下から浮上", "Sキーで潜り（下方向ジャンプ）", "↑で速度上昇、↓でハードドロップ", "", "【クリア条件】", "4列消去×4回（計16列）"];
-    b60.forEach((l, i) => ctx.fillText(l, canvasX, GAME_TOP + 460 + i * 20));
+    uiLine(0, `FLOW  ${bossSys.getBoss60FlowDisplay()}`, bossSys.boss60Flow === "down" ? "#00eeff" : "#ff8800");
+    uiLine(1, `PHASE  ${bossSys.getBoss60PhaseDisplay()}`, "white");
+    uiLine(2, `LINES  ${bossSys.getBoss60LinesDisplay()}`, "#00eeff");
+    if (bossSys.isBoss60Transition()) uiLine(3, "⚠ CURRENT SHIFTING", "#ff3333", true);
   } else if (scene === "boss_90f") {
     drawBoss90Ui(ctx, canvasX);
-  } else if (scene === "boss_80f") {
-    ctx.fillStyle = "#ff6677"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("80F SPIKE MISSION", canvasX, GAME_TOP + 220);
-    ctx.fillStyle = "#8dffb0"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`PLATFORMS: ${bossSys.getBoss80CreatedPlatformCount()}`, canvasX, GAME_TOP + 275);
-    ctx.fillStyle = "#d9e7ff"; ctx.font = "bold 16px 'DotGothic16', sans-serif";
-    ["トゲを避けつつ", "右上のゴールへ到達せよ！", "", "被弾地点に足場が生成される", "生成された足場は安全に乗れる", "", "赤いトゲに触れるとダメージ", "左下の初期地点へリスポーン"].forEach((l, i) => ctx.fillText(l, canvasX, GAME_TOP + 340 + i * 26));
-  } else if (scene === "boss_70f") {
-    ctx.fillStyle = "#ffcc00"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("70F SEESAW TASK", canvasX, GAME_TOP + 220);
-    let tiltDeg = bossSys.boss70.angle * 180 / Math.PI;
-    let tiltCol = Math.abs(tiltDeg) < 20.0 ? "lightgreen" : "#ff3333";
-    ctx.fillStyle = tiltCol; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(`ANGLE: ${tiltDeg >= 0 ? "+" : ""}${tiltDeg.toFixed(1)}°`, canvasX, GAME_TOP + 260);
-    ctx.fillStyle = "white"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`PHASE: ${bossSys.boss70.phase} / 2`, canvasX, GAME_TOP + 300);
-    let holdSec = Math.max(0, bossSys.boss70.winTimer / 60.0);
-    let timerCol = bossSys.boss70.winTimer < 180 ? "#00eeff" : "white";
-    ctx.fillStyle = timerCol; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`CLEAR HOLD: ${holdSec.toFixed(2)}s`, canvasX, GAME_TOP + 340);
-    ctx.fillStyle = "#aaaacc"; ctx.font = "bold 13px 'DotGothic16', sans-serif";
-    let b70 = ["70F BOSS MISSION", "", "シーソーの均衡を保ちつつ", "積んだブロックを登れ！", "", "【フェーズ1】", "上空5マスの赤ラインに", "3秒間到達で進展！", "", "【フェーズ2】", "上空3マスの赤ラインに", "3秒間到達で撃破！", "", "※新しいブロックの出現・", "着地に巻き込まれるとダメージ！"];
-    b70.forEach((l, i) => ctx.fillText(l, canvasX, GAME_TOP + 460 + i * 20));
+  } else if (scene === "boss_80f") uiLine(0, `PLATFORMS  ${bossSys.getBoss80CreatedPlatformCount()}`, "#8dffb0");
+  else if (scene === "boss_70f") {
+    uiLine(0, `PHASE  ${bossSys.boss70.phase} / 2`, "white");
+    uiLine(1, `HOLD  ${Math.max(0, bossSys.boss70.winTimer / 60).toFixed(2)}s`, bossSys.boss70.winTimer < 180 ? "#00eeff" : "white");
+    const tiltDeg = bossSys.boss70.angle * 180 / Math.PI;
+    if (Math.abs(tiltDeg) >= 20) uiLine(2, `⚠ ANGLE  ${tiltDeg >= 0 ? "+" : ""}${tiltDeg.toFixed(0)}°`, "#ff3333", true);   // 傾きは危ない時だけ
   }
 
   if (!scene.startsWith("boss_") && state.comboEverActivated) {
@@ -498,7 +469,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
   const hpY = GAME_BOTTOM - 120, displayMaxHp = displayMaxHpNow();
   const hpPos = hpHeartPositions(displayMaxHp);
   ctx.fillStyle = "cyan"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("PLAYER HEALTH", canvasX, (displayMaxHp > 5 ? hpPos[0][1] - 10 : hpY) - 40);
+  ctx.fillText("PLAYER HEALTH", canvasX, Math.min(...hpPos.map(p => p[1]), hpY) - 40);   // [本家107] いちばん上の段のハートの上(80Fで重ならない)
   const shownHp = FX.healDisplayHp(player.hp);   // [本家91] 回復の演出中は、満ちていく途中のHPを見せる
   hpPos.forEach(([hx, hy], i) => {
     let size = HP_HEART_SIZE * FX.healHeartScale(i);   // [本家91] 満たした瞬間にポンと膨らむ
@@ -667,7 +638,7 @@ function drawTitle(ctx) {
 
 function drawPause(ctx) {
   const W = SCREEN_WIDTH, H = SCREEN_HEIGHT, cx = W / 2; ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0, 0, W, H);
-  const pw = 500, ph = 520, px0 = cx - pw / 2, py0 = H / 2 - ph / 2; ctx.fillStyle = "#1a1a2e"; ctx.fillRect(px0, py0, pw, ph);
+  const pw = 560, ph = 650, px0 = cx - pw / 2, py0 = H / 2 - ph / 2; ctx.fillStyle = "#1a1a2e"; ctx.fillRect(px0, py0, pw, ph);   // [Web版] 音量の行のぶん広げた
   ctx.strokeStyle = "#00eeff"; ctx.lineWidth = 3; ctx.strokeRect(px0, py0, pw, ph);
   ctx.fillStyle = "#00eeff"; ctx.font = "bold 48px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText("PAUSE", cx, py0 + 90);
   const btnW = 360, btnH = 65, gap = 20, startY = py0 + 160;
@@ -679,6 +650,22 @@ function drawPause(ctx) {
     ctx.fillStyle = fg; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(label, cx, y0 + btnH / 2 + 9);
     _btnRects[tag] = { x: cx - btnW / 2, y: y0, w: btnW, h: btnH };
   });
+  // [Web版] 音量の調整:「BGM − ■■■■■□□□□□ ＋」「効果音 − ■■■■■□□□□□ ＋」
+  [["BGM", "bgm"], ["効果音", "se"]].forEach(([label, kind], i) => {
+    const y = startY + 4 * (btnH + gap) + 30 + i * 62, lv = SOUND.level(kind);
+    ctx.textAlign = "left"; ctx.fillStyle = "#aaaacc"; ctx.font = "bold 22px 'DotGothic16', sans-serif"; ctx.fillText(label, px0 + 30, y + 8);
+    const bw = 44, minusX = px0 + 140, plusX = px0 + pw - 30 - bw;
+    for (const [bx, sign, tag] of [[minusX, "−", `btn_vol_${kind}_minus`], [plusX, "＋", `btn_vol_${kind}_plus`]]) {
+      ctx.fillStyle = "#2a2a4a"; ctx.fillRect(bx, y - bw / 2, bw, bw); ctx.strokeStyle = "#00eeff"; ctx.lineWidth = 1; ctx.strokeRect(bx, y - bw / 2, bw, bw);
+      ctx.fillStyle = "#ffffff"; ctx.font = "bold 26px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText(sign, bx + bw / 2, y + 9);
+      _btnRects[tag] = { x: bx, y: y - bw / 2, w: bw, h: bw };
+    }
+    const barX0 = minusX + bw + 16, cell = (plusX - 16 - barX0) / SOUND.LEVEL_MAX;
+    for (let k = 0; k < SOUND.LEVEL_MAX; k++) {
+      ctx.fillStyle = k < lv ? "#00eeff" : "#333355"; ctx.fillRect(barX0 + k * cell + 2, y - 14, cell - 4, 28);
+    }
+  });
+  ctx.textAlign = "center";
 }
 
 function drawGameover(ctx, score, floorReached) {

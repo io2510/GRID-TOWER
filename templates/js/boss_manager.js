@@ -170,6 +170,7 @@ class BossManager {
       this.boss80.startPlatform = [GAME_LEFT, GAME_BOTTOM - GRID_SIZE * 2, GAME_LEFT + GRID_SIZE * 2, GAME_BOTTOM - GRID_SIZE * 2 + GRID_SIZE * 0.5];
       this.boss80.cleared = false;
     } else if (floor === 70) {
+      this.boss70.recentIds = []; this.boss70.rareCountdown = Math.floor(Math.random() * 5) + 28;   // [本家107] メインステージと同じ抽選
       this.initBoss70Physics();
       this.boss70.phase = 1;
       this.boss70.winTimer = BOSS70_WIN_TIMER_MAX;

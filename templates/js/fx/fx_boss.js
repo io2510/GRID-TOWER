@@ -312,6 +312,8 @@
   }
   FX.pollReturnFinished = function () { const d = returnFinished; returnFinished = false; return d; };
   // 盤面の描画への指示: null = いつもどおり / "hide" = 全部隠す / Set("gx,gy") = その中だけ見せる(組み直し中)
+  // [本家104] ボス突入: 闇が閉じきるまでは、突入前の画面をそのまま残す(ボスの画面は、真っ暗になってから描き始める)
+  FX.introHoldPrevious = function () { return seq !== null && seq.kind === "intro" && seq.age < INTRO_CLOSE; };
   FX.boardMode = function () {
     const sq = seq;
     if (sq === null) return null;
@@ -412,7 +414,8 @@
     }
     return [stand[0], stand[1], 1, 1];
   }
-  function drawPlayerShape(x, y, sx = 1, sy = 1, halfW = 15, halfH = 30, fill = PLAYER_FILL) {
+  function drawPlayerShape(x, y, sx = 1, sy = 1, halfW = 15, halfH = 30, fill = PLAYER_FILL, variant = "") {
+    if (PSPRITE.drawFx(TK.ctx, x, y, halfH, sx, sy, variant)) return;   // [本家104] 自機の絵で(絵が無い時だけ四角)
     TK.rect(x - halfW * sx, y - halfH * sy, x + halfW * sx, y + halfH * sy, { fill, outline: "#ffffff", width: 2 });
   }
   function drawBubble(x, y, popping = 0) {
@@ -471,7 +474,7 @@
       if (ph === "stomp" && a >= STOMP_COMPRESS && a < STOMP_COMPRESS + STOMP_FLIGHT) {
         for (const j of [3, 2, 1]) {
           const [gx, gy, gsx, gsy] = stompPlayerPos(sq, a - j * 2);
-          drawPlayerShape(gx, gy, gsx, gsy, 15, 30, mix(BG, PLAYER_FILL, 0.25 * (4 - j)));
+          drawPlayerShape(gx, gy, gsx, gsy, 15, 30, mix(BG, PLAYER_FILL, 0.25 * (4 - j)), `_ghost${4 - j}`);
         }
       }
       const [x, y, sx, sy] = stompPlayerPos(sq);

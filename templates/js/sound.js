@@ -19,6 +19,16 @@
   // ---------------- 音量(0〜1。本家と同じ) ----------------
   const MASTER_VOLUME = 0.8, SE_VOLUME = 0.8, BGM_VOLUME = 0.5, BGM_PAUSE_VOLUME = 0.2, BGM_FADE_MS = 600;
 
+  // ---------------- [Web版] 音量の調整(ポーズ画面) ----------------
+  // BGM と効果音それぞれ 0〜10 段階。5 = 本家と同じ音量、0 = 無音、10 = 本家の2倍。ブラウザに保存して、次に開いた時も同じにする
+  const LEVEL_MAX = 10, LEVEL_DEFAULT = 5, LEVEL_KEY = "grid_tower_volume";
+  const levels = { bgm: LEVEL_DEFAULT, se: LEVEL_DEFAULT };
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEVEL_KEY) || "{}");
+    for (const k of ["bgm", "se"]) if (Number.isInteger(saved[k])) levels[k] = Math.max(0, Math.min(LEVEL_MAX, saved[k]));
+  } catch (e) { /* 保存できない環境では毎回 5 から */ }
+  const seGain = () => MASTER_VOLUME * SE_VOLUME * levels.se / LEVEL_DEFAULT;
+
   // 効果音の表: 名前 → [ファイル名, 音量, 同じ音を続けて鳴らさない間隔(秒)](本家と同じ)
   const SE = {
     select: ["select", 0.6, 0.05], pause_open: ["pause_open", 0.6, 0.1], pause_close: ["pause_close", 0.6, 0.1],
@@ -41,7 +51,7 @@
 
   // シーン → BGM の名前。null は無音。表に無いシーンは今の曲のまま(本家と同じ)
   const BGM_FOR_SCENE = { title: "title", tutorial: "stage", game: "stage", boss_100f: "boss100f", ending_100f: "ending", ending_credits: "credits", gameover: "gameover" };
-  const BGM_NO_LOOP = ["credits", "gameover"];
+  const BGM_NO_LOOP = ["gameover"];   // [本家106] エンドロールの曲はループする
   const BGM_BOSS = "boss";
   const BGM_EXTS = [".mp3", ".ogg"];          // iPhone でも鳴るように mp3 を先に探す
   const BGM_FALLBACK = { boss100f: "boss" };  // 曲が無いときに代わりに流す曲
@@ -65,7 +75,7 @@
     unlocked = true;
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
-      master = ac.createGain(); master.gain.value = MASTER_VOLUME * SE_VOLUME; master.connect(ac.destination);
+      master = ac.createGain(); master.gain.value = seGain(); master.connect(ac.destination);
       if (ac.state === "suspended") ac.resume();
     } catch (e) { ac = null; }
     if (ac) {
@@ -78,6 +88,14 @@
     if (bgmName) { const n = bgmName; bgmName = undefined; S.setBgm(n); }   // 待っていた曲を流し始める
   };
   for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, () => S.unlock(), { capture: true });
+
+  S.LEVEL_MAX = LEVEL_MAX;
+  S.level = (kind) => levels[kind];
+  S.setLevel = function (kind, n) {
+    levels[kind] = Math.max(0, Math.min(LEVEL_MAX, n));
+    try { localStorage.setItem(LEVEL_KEY, JSON.stringify(levels)); } catch (e) { }
+    if (kind === "se" && master) master.gain.value = seGain();
+  };
 
   S.play = function (name) {
     if (!ac) return;
@@ -142,8 +160,9 @@
       else if (scene.startsWith("boss_")) S.setBgm(BGM_BOSS);
     }
     const k = Math.min(1, (stepMs || 30) / BGM_FADE_MS);
-    bgmTarget = MASTER_VOLUME * (paused ? BGM_PAUSE_VOLUME : BGM_VOLUME);
-    if (bgmEl) bgmEl.volume = Math.max(0, Math.min(1, bgmEl.volume + Math.sign(bgmTarget - bgmEl.volume) * Math.min(Math.abs(bgmTarget - bgmEl.volume), bgmTarget * k * 2)));
+    bgmTarget = Math.min(1, MASTER_VOLUME * (paused ? BGM_PAUSE_VOLUME : BGM_VOLUME) * levels.bgm / LEVEL_DEFAULT);   // [Web版] 音量の段階を掛ける
+    const fadeStep = MASTER_VOLUME * BGM_VOLUME * k * 2;   // 音量の段階に関係なく、同じ速さで近づける(0にした時も止まらないように)
+    if (bgmEl) bgmEl.volume = Math.max(0, Math.min(1, bgmEl.volume + Math.sign(bgmTarget - bgmEl.volume) * Math.min(Math.abs(bgmTarget - bgmEl.volume), fadeStep)));
     for (let i = fading.length - 1; i >= 0; i--) {
       const el = fading[i];
       el.volume = Math.max(0, el.volume - MASTER_VOLUME * BGM_VOLUME * k);

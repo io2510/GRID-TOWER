@@ -556,7 +556,10 @@ function drawDarknessOverlay(ctx, state, player) {
     drawBlockAttributeOverlay(ctx, GAME_LEFT + gx * GRID_SIZE + GRID_SIZE / 2, GAME_TOP + gy * GRID_SIZE + GRID_SIZE / 2, a, GRID_SIZE);
   }
   const hh = player.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
-  ctx.fillStyle = player.invincible > 0 ? "#ffaaaa" : "lightgreen"; ctx.fillRect(player.x - P_HALF_W, player.y - hh, P_HALF_W * 2, hh * 2);
-  ctx.strokeStyle = "white"; ctx.lineWidth = 1; ctx.strokeRect(player.x - P_HALF_W, player.y - hh, P_HALF_W * 2, hh * 2);
+  // [本家107] 自機はドット絵で描き直す(絵が無い時だけ四角)。点滅で消えている時は描かない
+  if (player.blinkVisible && !PSPRITE.draw(ctx, player, hh, player.invincible > 0)) {
+    ctx.fillStyle = player.invincible > 0 ? "#ffaaaa" : "lightgreen"; ctx.fillRect(player.x - P_HALF_W, player.y - hh, P_HALF_W * 2, hh * 2);
+    ctx.strokeStyle = "white"; ctx.lineWidth = 1; ctx.strokeRect(player.x - P_HALF_W, player.y - hh, P_HALF_W * 2, hh * 2);
+  }
   drawPlayerAttributeIcons(ctx, player.x, player.y - hh - 16, player.attrState.activeIds());
 }

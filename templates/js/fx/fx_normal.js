@@ -250,9 +250,12 @@
     const hs = FX.hitStop;
     if (hs.left <= 0) return;
     const t = 1 - hs.left / FX.HITSTOP_FRAMES;
-    const color = HIT_SILHOUETTE_COLORS[Math.floor(hs.left / HIT_SILHOUETTE_BLINK) % HIT_SILHOUETTE_COLORS.length];
+    const blink = Math.floor(hs.left / HIT_SILHOUETTE_BLINK) % HIT_SILHOUETTE_COLORS.length;
+    const color = HIT_SILHOUETTE_COLORS[blink];
     const g = HIT_SILHOUETTE_GROW;
-    TK.rect(hs.x - hs.halfW - g, hs.y - hs.halfH - g, hs.x + hs.halfW + g, hs.y + hs.halfH + g, { fill: color, outline: "#ffffff", width: 2 });
+    // [本家104] 自機の形の白・赤のシルエット(絵が無い時だけ四角)
+    if (!PSPRITE.drawFx(TK.ctx, hs.x, hs.y, hs.halfH, 1, 1, ["_white", "_red"][blink % 2]))
+      TK.rect(hs.x - hs.halfW - g, hs.y - hs.halfH - g, hs.x + hs.halfW + g, hs.y + hs.halfH + g, { fill: color, outline: "#ffffff", width: 2 });
     const reach = HIT_SPARK_INNER + HIT_SPARK_REACH * easeOut(t);
     const length = HIT_SPARK_LENGTH * (1 - t * 0.6);
     const sc = mix(HIT_SPARK_COLOR, HIT_SPARK_COLOR_END, t);
@@ -591,10 +594,12 @@
       const [x, y, hw, hh] = sq.player;
       if (a < GO_BLINK_FRAMES) {
         const fill = ["#ffffff", "#ff5555"][Math.floor(a / 3) % 2];
-        TK.rect(x - hw - 3, y - hh - 3, x + hw + 3, y + hh + 3, { fill, outline: "#ffffff" });
+        if (!PSPRITE.drawFx(TK.ctx, x, y, hh, 1, 1, ["_white", "_red"][Math.floor(a / 3) % 2]))   // [本家104]
+          TK.rect(x - hw - 3, y - hh - 3, x + hw + 3, y + hh + 3, { fill, outline: "#ffffff" });
       } else if (sq.py !== null) {
         const py = sq.py + sq.vy * FX.alpha;
-        if (py - hh < H) TK.rect(x - hw, py - hh, x + hw, py + hh, { fill: mix(PLAYER_FILL, "#888888", gk), outline: "#ffffff" });
+        if (py - hh < H && !PSPRITE.drawFx(TK.ctx, x, py, hh, 1, 1, gk < 0.17 ? "" : `_gray${Math.min(3, 1 + Math.trunc(gk * 3))}`))   // [本家104] 色が抜けていく
+          TK.rect(x - hw, py - hh, x + hw, py + hh, { fill: mix(PLAYER_FILL, "#888888", gk), outline: "#ffffff" });
       }
     }
     if (a >= GO_DARK_AT) {

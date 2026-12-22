@@ -15,7 +15,7 @@
 (function () {
   "use strict";
   const BG_COLOR = "#000000";
-  const TEXT_X_OFFSET = 120;
+  const TEXT_X_OFFSET = -80;   // [本家106] 右側をあそびの場所にしたので、文章は左のはしごと右のあそびの間に
   const FONTS = {
     title: ["Arial", 96, "bold"], head: ["Arial", 26, "bold"], text: ["Meiryo", 34, "bold"], sub: ["Meiryo", 22],
     pair: ["Arial", 28, "bold"], pair_label: ["Meiryo", 26, "bold"], end: ["Arial", 64, "bold"],
@@ -23,7 +23,11 @@
   const COLORS = { title: "#ffffff", head: "#8888cc", text: "#ffffff", sub: "#aaaacc", pair_label: "#aaaacc", pair_value: "#ffffff", end: "#ffcc33" };
   const LINE_H = { title: 130, head: 70, text: 58, sub: 44, pair: 52, end: 90 };
   const PAIR_GAP = 40;
-  const RAIL_X = 230, LABEL_X = RAIL_X + 44, FLOOR_GAP = 64, PLAYER_Y_RATE = 0.62, PLAYER_SIZE = 30, BOSS_SIZE = 30, BOSS_X = RAIL_X - 70;
+  const RAIL_X = 230, LABEL_X = RAIL_X - 44, FLOOR_GAP = 64, PLAYER_Y_RATE = 0.62, PLAYER_SIZE = 30, BOSS_SIZE = 30, BOSS_X = RAIL_X + 70;   // [本家107] 階の表記は左、ボスは右
+  // [本家107] ボスの立ち絵: 各ボスの階に立っていて、自機が着いたら吹っ飛ばす(画面の右へ)
+  const BOSS_IMG_X = RAIL_X + 115, BOSS100_SCALE = 1.5, BOSS_HIT_FRAMES = 8, BOSS_HIT_SHAKE = 5;
+  const BOSS_FLY_V = [[9.0, 15.0], [-15.0, -10.0]], BOSS_FLY_G = 0.55, BOSS_STARS = 10, BOSS_STARS_MAX = 60, BOSS_STAR_LIFE = 26, BOSS_REACH = 0.15;
+  const BOSS_FLOORS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
   const LABEL_FONT = ["Arial", 18, "bold"], LABEL_BOSS_FONT = ["Arial", 24, "bold"];
   const LABEL_COLOR = "#666688", LABEL_PASSED_COLOR = "#333344", RAIL_COLOR = "#444466";
   const GRID = 40, GRID_COLOR = "#1c1c1c", GRID_DASH = [8, 10];
@@ -55,9 +59,14 @@
       this.keys = new Set();
       this.touchFast = false;           // [Web版] 画面を押している間も早送り
       this._last = performance.now();
+      // [本家106] 右側の積み上げあそび / [本家107] ボスの立ち絵
+      this.stack = (window.CreditsStack && CreditsStack.available()) ? new CreditsStack.StackGame(this.W, this.H) : null;
+      this.bossView = {}; for (const f of BOSS_FLOORS) { this.bossView[f] = { state: "wait" }; if (f < 100) BPORTRAIT.preload(f); }
+      this.stars = []; this.frame = 0;
     }
     // ---------------- 入力 ----------------
     onKey(sym, down) {
+      if (this.stack && CreditsStack.GAME_KEYS.includes(sym)) { this.stack.onKey(sym, down); return; }   // [本家106] あそびの操作(早送り・最後のキーには数えない)
       if (!down) { this.keys.delete(sym); return; }
       if (this.elapsed < INPUT_GUARD_SEC) return;
       if (this.finished()) { if (this.stoppedFor >= KEY_PROMPT_AFTER_SEC * 0.5) this.done = true; return; }
@@ -74,6 +83,61 @@
       this.elapsed += dt;
       if (this.finished()) this.stoppedFor += dt;
       else this.scroll = Math.min(this.target, this.scroll + this.speed * dt * this.rate());
+      this.frame += 1;
+      if (this.stack) this.stack.update();
+      this.updateBosses();
+    }
+    curFloor() { return 1 + 99 * (this.target > 0 ? this.scroll / this.target : 1); }
+    // [本家107] ボス: 自機が着いたら白く光って震え、星を散らして右上へ吹っ飛ぶ(位置は画面の座標)
+    updateBosses() {
+      const cur = this.curFloor();
+      for (const f of BOSS_FLOORS) {
+        const v = this.bossView[f];
+        if (v.state === "wait") {
+          if (cur >= f - BOSS_REACH) { Object.assign(v, { state: "hit", t: 0, x: BOSS_IMG_X, y: this.playerY - (f - cur) * FLOOR_GAP }); FX.cue("boss_damage"); }
+        } else if (v.state === "hit") {
+          v.t += 1;
+          if (v.t >= BOSS_HIT_FRAMES) {
+            Object.assign(v, { state: "fly", vx: FX.rng.uniform(...BOSS_FLY_V[0]), vy: FX.rng.uniform(...BOSS_FLY_V[1]) });
+            FX.cue("stomp");
+            this.addStars(v.x, v.y - 40, CREDITS.BOSS_RECORD_COLORS[f] || "#ffffff");
+          }
+        } else if (v.state === "fly") {
+          v.x += v.vx; v.y += v.vy; v.vy += BOSS_FLY_G;
+          if (v.x > this.W + 150 || v.y > this.H + 300) v.state = "gone";
+        }
+      }
+      for (const st of this.stars) { st.x += st.vx; st.y += st.vy; st.vy += 0.25; st.left -= 1; }
+      this.stars = this.stars.filter(st => st.left > 0);
+    }
+    addStars(x, y, color) {
+      for (let i = 0; i < BOSS_STARS && this.stars.length < BOSS_STARS_MAX; i++) {
+        const a = FX.rng.uniform(0, Math.PI * 2), sp = FX.rng.uniform(3, 8);
+        this.stars.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2, left: BOSS_STAR_LIFE, color });
+      }
+    }
+    // [本家107] ボスの立ち絵を1体描く(100Fは影の自機を 1.5倍)。描けたら true
+    drawBossImg(ctx, f, x, footY, red) {
+      if (f === 100) return PSPRITE.drawPose(ctx, "boss100", "idle", "L", x, footY, red, BOSS100_SCALE);
+      return BPORTRAIT.drawStill(ctx, f, x, footY, red, 1);
+    }
+    drawBosses(ctx, cur) {
+      for (const f of BOSS_FLOORS) {
+        const v = this.bossView[f];
+        if (v.state === "gone") continue;
+        if (v.state === "wait") {
+          const y = this.playerY - (f - cur) * FLOOR_GAP;
+          if (y > -200 && y < this.H + 200) this.drawBossImg(ctx, f, BOSS_IMG_X, Math.round(y), false);
+        } else if (v.state === "hit") {
+          this.drawBossImg(ctx, f, v.x + FX.rng.uniform(-BOSS_HIT_SHAKE, BOSS_HIT_SHAKE), v.y + FX.rng.uniform(-BOSS_HIT_SHAKE, BOSS_HIT_SHAKE), true);
+        } else {
+          this.drawBossImg(ctx, f, Math.round(v.x), Math.round(v.y), Math.floor(this.frame / 3) % 2 === 0);   // ちかちか
+        }
+      }
+      for (const st of this.stars) {
+        const hs = 2 + 4 * st.left / BOSS_STAR_LIFE;
+        TK.rect(st.x - hs, st.y - hs, st.x + hs, st.y + hs, { fill: st.color, outline: "#ffffff" });
+      }
     }
     // ---------------- 描画 ----------------
     draw(ctx) {
@@ -98,10 +162,11 @@
         const col = boss ? CREDITS.BOSS_RECORD_COLORS[f] : (f < cur - 0.5 ? LABEL_PASSED_COLOR : LABEL_COLOR);
         const w = boss ? 22 : 12;
         TK.line([RAIL_X - w, y, RAIL_X + w, y], { fill: boss ? col : RAIL_COLOR, width: 2 });
-        TK.text(LABEL_X, y, { text: `${f}F`, anchor: "w", font: boss ? LABEL_BOSS_FONT : LABEL_FONT, fill: col });
+        TK.text(LABEL_X, y, { text: `${f}F`, anchor: "e", font: boss ? LABEL_BOSS_FONT : LABEL_FONT, fill: col });
         if (boss) bosses.push([f, y]);
       }
       for (const [f, y] of bosses.slice(0, 3)) {
+        if (f === 100 ? SPRITES.ready("boss100") : BPORTRAIT.ready(f)) continue;   // [本家107] 立ち絵が無い時だけ四角
         const h = BOSS_SIZE / 2;
         TK.rect(BOSS_X - h, y - h, BOSS_X + h, y + h, { fill: f === 100 ? BOSS_AVATAR_FILL : "#000000", outline: CREDITS.BOSS_RECORD_COLORS[f], width: 3 });
       }
@@ -119,9 +184,12 @@
           TK.text(this.cx, y, { text: a[0], font: FONTS[row.kind] || FONTS.text, fill: color });
         }
       }
-      // 自機(はしごの上を上っていく。少しはねる)
+      this.drawBosses(ctx, cur);   // [本家107]
+      if (this.stack) this.stack.draw();   // [本家106] 右側の積み上げ
+      // 自機(はしごの上を上っていく。少しはねる)。[本家106] 右向きの立ち絵(足もとを四角の下の端に)
       const h = PLAYER_SIZE / 2, bob = done ? 0 : -Math.abs(((cur * 2) % 2) - 1) * 6, py = this.playerY - h - 2 + bob;
-      TK.rect(RAIL_X - h, py - h, RAIL_X + h, py + h, { fill: PLAYER_FILL, outline: PLAYER_OUTLINE, width: PLAYER_OUTLINE_W });
+      if (!PSPRITE.drawPose(ctx, "player", "idle", "R", RAIL_X, Math.round(py + h)))
+        TK.rect(RAIL_X - h, py - h, RAIL_X + h, py + h, { fill: PLAYER_FILL, outline: PLAYER_OUTLINE, width: PLAYER_OUTLINE_W });
       // 最後の「PRESS ANY KEY」(点滅)
       if (this.finished() && this.stoppedFor >= KEY_PROMPT_AFTER_SEC && Math.trunc(this.stoppedFor * 2) % 2 === 0) {
         TK.text(this.cx, H - 120, { text: KEY_PROMPT_TEXT, fill: "#aaaacc", font: ["Arial", 22, "bold"] });

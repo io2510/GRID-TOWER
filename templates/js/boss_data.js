@@ -16,7 +16,7 @@ const SEESAW_GUARD_W = 20;
 const SEESAW_GUARD_H = 45;
 const MAX_TILT_RADIAN = 35.0 * Math.PI / 180.0;
 const BOSS70_WIN_TIMER_MAX = 180;
-const BOSS70_WIN_RECOVER_RATE = 1;
+const BOSS70_WIN_RECOVER_RATE = 0;   // [本家107] 0 = ラインより下にいる間も、たまった時間は減らない
 // 70F の物理は Chipmunk-js(js/lib/cp.js)で、本家の pymunk と同じ構成を再現する(js/boss70.js)。
 // 質量・慣性モーメント(moment_for_box相当 × 乗数6.0)・バネ・減衰は本家と同じ値。
 const SEESAW_MASS = 300.0;

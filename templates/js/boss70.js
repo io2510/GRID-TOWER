@@ -165,9 +165,27 @@ class ActiveBlock70 {
 // BossManager への 70F メソッド追加
 // ------------------------------------------------------------
 Object.assign(BossManager.prototype, {
+  // [本家107] メインステージ(FallingBlock._pickBlockData)と同じ抽選にした:
+  //   28〜32個に1回レアブロック / それ以外は通常ブロックから、直近3個に出た形を除いて選ぶ(反転ブロックは出さない)
   pickBoss70BlockData() {
-    const pool = BLOCKS.filter(b => b.shape_id <= 11);
-    return pool[Math.floor(Math.random() * pool.length)];
+    const b = this.boss70;
+    if (!b.recentIds) { b.recentIds = []; b.rareCountdown = Math.floor(Math.random() * 5) + 28; }
+    if (RARE_BLOCK_IDS.length > 0) {
+      b.rareCountdown -= 1;
+      if (b.rareCountdown <= 0) {
+        b.rareCountdown = Math.floor(Math.random() * 5) + 28;
+        const rareId = RARE_BLOCK_IDS[Math.floor(Math.random() * RARE_BLOCK_IDS.length)];
+        return BLOCKS.find(x => x.shape_id === rareId);
+      }
+    }
+    let pool = BLOCKS.filter(x => !RARE_BLOCK_IDS.includes(x.shape_id) && ![19, 20, 21].includes(x.shape_id));
+    if (!pool.length) pool = BLOCKS;
+    let cands = pool.filter(x => !b.recentIds.includes(x.shape_id));
+    if (!cands.length) cands = pool;
+    const choice = cands[Math.floor(Math.random() * cands.length)];
+    b.recentIds.push(choice.shape_id);
+    if (b.recentIds.length > NORMAL_BLOCK_NO_REPEAT_WINDOW) b.recentIds.shift();
+    return choice;
   },
 
   initBoss70Physics() {

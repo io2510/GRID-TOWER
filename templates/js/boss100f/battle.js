@@ -39,6 +39,7 @@ class Battle100F {
 
   start(playerHp) {
     if (this.active) this.stop();
+    PSPRITE.reset100();   // [本家104] 盤面の自機の絵の向きを最初に戻す
     const g = AI.GENOME_V8;
     const boardW = B.MAP_WIDTH * CELL_PX + NEXT_PANEL_GAP + NEXT_PANEL_W;
     const totalW = boardW * 2 + SIDE_GAP;
@@ -103,6 +104,10 @@ class Battle100F {
   // 戻り値: "running" / "victory" / "defeat"
   update() {
     if (!this.active) return "running";
+    // [本家104][本家106] 盤面の自機の絵の向き・走りのコマ(左: 自機 / 右: 影の自機)
+    for (const [who, b] of [["player", this.player], ["boss100", this.cpu]]) {
+      if (b && b.avatar) { const a = b.avatar; PSPRITE.step100(who, { x: b.originX + a.x, y: b.originY + a.y, vx: a.vx, vy: a.vy, isGrounded: a.isGrounded, isCrouching: a.isCrouching }); }
+    }
     if (!this.matchStarted) {
       this.countdownFrame += 1;
       if (this.countdownFrame >= COUNTDOWN_SECONDS * ASSUMED_FPS + START_HOLD_FRAMES) this.matchStarted = true;
@@ -246,6 +251,8 @@ class Battle100F {
     const av = b.avatar;
     if (!(view.hideAvatar && view.hideAvatar[nm]) && !(av.invincible > 0 && Math.floor(av.invincible / 6) % 2 === 0)) {
       const x0 = ox + av.x - B.P_HALF_W, y0 = oy + av.y - av.halfH + avatarOff;
+      // [本家104] 自機・[本家106] ボス(影の自機)はドット絵で(絵が無い時だけ四角)
+      if (!PSPRITE.draw100(ctx, b.isCpu ? "boss100" : "player", { x: ox + av.x, y: oy + av.y + avatarOff }, av.halfH, av.invincible > 0))
       TK.rect(x0, y0, x0 + B.P_HALF_W * 2, y0 + av.halfH * 2, b.isCpu
         ? { fill: BOSS_AVATAR_FILL, outline: BOSS_AVATAR_OUTLINE, width: BOSS_AVATAR_OUTLINE_W }
         : { fill: PLAYER_AVATAR_FILL, outline: PLAYER_AVATAR_OUTLINE, width: PLAYER_AVATAR_OUTLINE_W });
