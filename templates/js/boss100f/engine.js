@@ -833,14 +833,15 @@ class TetrisBoard {
     const szSpin = this._checkSzSpin();
     const isRareBlock = this.cur !== null && getRareIds().includes(this.cur.shape_id);
 
-    this._clearFullRows(szSpin, isRareBlock);   // [本家98] 消す処理を関数に分けた(押し出し・重力でそろった行にも使う)
+    const clearedNow = this._clearFullRows(szSpin, isRareBlock, true);   // [本家98] 消す処理を関数に分けた(押し出し・重力でそろった行にも使う)
+    if (clearedNow === 0) this.comboCount = 0;   // [Web版] 行が消えない置き方をしたら、コンボが切れる(本物の対戦と同じ)
 
     if (this.bossPhase === bossPhaseAtStart) {
       this.cur = null;
       this.spawnPiece();
     }
 
-    if (this.pendingGarbage > 0) {
+    if (clearedNow === 0 && this.pendingGarbage > 0) {   // [Web版] お邪魔は、行が消えない置き方をしたときだけ入る(コンボ中は待ってくれる)
       const landing = Math.min(this.pendingGarbage, MAX_GARBAGE_LANDING_PER_LOCK);
       this.addGarbageRows(landing);
       this.pendingGarbage -= landing;
@@ -928,17 +929,8 @@ class TetrisBoard {
   }
 
   _updateComboTimer() {
-    if (this.comboTimer <= 0) return;
-    this.comboTimer -= 1;
-    if (this.comboTimer <= 0) {
-      let lines = Math.max(0, this.comboCount - 1);
-      this.comboCount = 0;
-      if (lines > 0 && this.opponent !== null) {
-        lines += this._bossPhaseAttackBonus();
-        this.opponent.queueGarbage(lines);
-        this.garbageSentTotal += lines;
-      }
-    }
+    // [Web版] コンボの攻撃は、行を消すたびにその場で送る(_clearFullRows)。この時間は表示のためだけ
+    if (this.comboTimer > 0) this.comboTimer -= 1;
   }
 
   addGarbageRows(n) {
@@ -972,7 +964,7 @@ class TetrisBoard {
     }
   }
 
-  _clearFullRows(szSpin = false, isRareBlock = false) {
+  _clearFullRows(szSpin = false, isRareBlock = false, fromLock = false) {
     // [本家98] そろった行を消し、得点・コンボ・相殺・攻撃を処理する。消した行数を返す
     const lo = this.leftWall, hi = MAP_WIDTH - this.rightWall;
     if (this.fxListener) {   // [本家88] 演出: 消える行とその色・消える前の盤面を知らせる(読むだけ)
@@ -996,22 +988,25 @@ class TetrisBoard {
     if (cleared) {
       this.score += LINE_SCORE[Math.min(cleared, 4)];
       this.linesClearedTotal += cleared;
-      if (this.comboTimer <= 0) this.comboCount = 0;
-      this.comboCount += cleared;
+      // [Web版] 攻撃は行を消すたびにその場で計算する。続けて消すほど(コンボ)多くなる。
+      //   1回目の消しは「消した行 − 1」、2回目以降は「消した行」ぶん(1コンボ全体の合計は今までと同じ「消した行の合計 − 1」)
+      const firstOfCombo = this.comboCount === 0;
+      if (fromLock || firstOfCombo) this.comboCount += 1;
       this.comboTimer = COMBO_BUFFER_FRAMES;
+      if (firstOfCombo) this.comboBonusGiven = false;
+      let attack = firstOfCombo ? cleared - 1 : cleared;
+      if (attack > 0 && !this.comboBonusGiven) { attack += this._bossPhaseAttackBonus(); this.comboBonusGiven = true; }   // フェーズの上乗せは1コンボに1回(今までと同じ)
 
       const isTetris = cleared >= 4;
-      if (isTetris && this.opponent !== null) {
-        const tb = TETRIS_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
-        this.opponent.queueGarbage(tb);
-        this.garbageSentTotal += tb;
-        if (this.lastClearWasTetris) {
-          const b2b = BACK_TO_BACK_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
-          this.opponent.queueGarbage(b2b);
-          this.garbageSentTotal += b2b;
-        }
+      if (isTetris) {
+        attack += TETRIS_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
+        if (this.lastClearWasTetris) attack += BACK_TO_BACK_BONUS_GARBAGE_LINES + this._bossPhaseAttackBonus();
       }
       this.lastClearWasTetris = isTetris;
+      // [Web版] 攻撃は、まず自分に来ているお邪魔を打ち消し(相殺)、余った分だけ相手に送る
+      const offset = Math.min(this.pendingGarbage, attack);
+      if (offset > 0) { this.pendingGarbage -= offset; attack -= offset; this.garbageOffsetTotal = (this.garbageOffsetTotal || 0) + offset; }
+      if (attack > 0 && this.opponent !== null) { this.opponent.queueGarbage(attack); this.garbageSentTotal += attack; }
 
       if (szSpin) this.szSpinStock += 1;
       else {
