@@ -66,6 +66,7 @@ function mainProc(timestamp) {
   while (_accumulator >= GAME_STEP_MS && steps < MAX_CATCHUP_STEPS) { gameStep(); _accumulator -= GAME_STEP_MS; steps++; }
   if (_accumulator >= GAME_STEP_MS) _accumulator = 0;   // 追いつけない分は捨てる
   renderFrame(Math.min(1, _accumulator / GAME_STEP_MS));
+  if (window.MOBILE) MOBILE.afterRender();   // [Web版] スマホモード(横画面)
 }
 
 // ---- 補間(見た目だけ): 計算と計算の間のコマは、前回と今回の位置の間に描く ----
@@ -723,6 +724,7 @@ function layoutScreen() {
 
     touchEl.style.display = "none";
   }
+  if (window.MOBILE) MOBILE.layout();   // [Web版] スマホモード(横画面)
 }
 window.addEventListener("resize", layoutScreen);
 window.addEventListener("orientationchange", layoutScreen);

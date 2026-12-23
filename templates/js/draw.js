@@ -194,9 +194,12 @@ function drawBoss80Stage(ctx, state) {
   if (gr80) FX.drawJumpPad(...gr80);
 }
 
+const BOSS30_BLUE = "#00f0ff", BOSS30_BLUE_DIM = "#0090c0", BOSS30_BLUE_LINE = "#aaffff";   // [本家108] 30Fの「うめるマス」(ネオンの水色)
+const BOSS30_RED = "#ff1f6e", BOSS30_RED_DIM = "#a0104a", BOSS30_RED_LINE = "#ffa0c8";      // [本家108] 30Fの「うめてはいけないマス」(ネオンの赤)
+const BOSS30_AREA_BLINK_FRAMES = 90;
 const BOSS70_LINE_BRIGHT = "#66ff99", BOSS70_LINE_DIM = "#1f7a40", BOSS70_LINE_BLINK_FRAMES = 120;   // [本家107]
 // [本家107] ボス戦の左の文字(大事な数字だけ)
-const BOSS_UI_Y = 260, BOSS_UI_GAP = 50, BOSS_UI_FONT = "bold 24px 'DotGothic16', sans-serif", BOSS_UI_ALERT_FONT = "bold 18px 'DotGothic16', sans-serif";
+const BOSS_UI_Y = 260, BOSS_UI_GAP = 50, BOSS_UI_FONT = "bold 32px 'DotGothic16', sans-serif", BOSS_UI_ALERT_FONT = "bold 24px 'DotGothic16', sans-serif";   // 本家の 24 / 18 ポイント
 function drawBoss70Stage(ctx, state) {
   if (scene !== "boss_70f") return;
   const targetY = (bossSys.boss70.phase === 1) ? GAME_TOP + 7 * GRID_SIZE : GAME_TOP + 5 * GRID_SIZE;
@@ -334,12 +337,15 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
   // 30F パズルお題オーバーレイ
   if (scene === "boss_30f" && bossSys.puzzleMap) {
     let blink = Math.floor(Date.now() / 100) % 2 === 0;
+    // [本家108] 青・赤のマスはネオンの色にして、ゆっくり明るく・暗くする(透け具合はそのまま)
+    const k = 0.5 + 0.5 * Math.sin((globalFrameCount + FX.alpha) * 2 * Math.PI / BOSS30_AREA_BLINK_FRAMES);
+    const blueFill = FX.mixColor(BOSS30_BLUE_DIM, BOSS30_BLUE, k), redFill = FX.mixColor(BOSS30_RED_DIM, BOSS30_RED, k);
     for (let y = 0; y < MAP_HEIGHT; y++) {
       for (let x = 0; x < MAP_WIDTH; x++) {
         let pval = bossSys.puzzleMap[y][x]; if (pval === 0 || state.blockMap[y][x] >= 1) continue;
         ctx.save(); ctx.globalAlpha = 0.5;
-        if (pval === PUZZLE_BLUE_ID) { ctx.fillStyle = "#2255ff"; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = "#77aaff"; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); }
-        else if (pval === PUZZLE_RED_ID) { if (!bossSys.trapActive || blink) { ctx.fillStyle = !bossSys.trapActive ? "#ff2222" : "#ffffff"; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = "#ff8888"; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); } }
+        if (pval === PUZZLE_BLUE_ID) { ctx.fillStyle = blueFill; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = BOSS30_BLUE_LINE; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); }
+        else if (pval === PUZZLE_RED_ID) { if (!bossSys.trapActive || blink) { ctx.fillStyle = !bossSys.trapActive ? redFill : "#ffffff"; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = BOSS30_RED_LINE; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); } }
         ctx.restore();
       }
     }
@@ -418,7 +424,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
   // [本家107] ボス戦の左の文字は、大事な数字だけを1〜3行に(ルールの説明は突入時の目標カードで伝える)
   const uiLine = (row, text, color = "white", alert = false) => {
     ctx.fillStyle = color; ctx.font = alert ? BOSS_UI_ALERT_FONT : BOSS_UI_FONT; ctx.textAlign = "center";
-    ctx.fillText(text, canvasX, GAME_TOP + BOSS_UI_Y + row * BOSS_UI_GAP + 8);
+    ctx.fillText(text, canvasX, GAME_TOP + BOSS_UI_Y + row * BOSS_UI_GAP + 11);
   };
   if (scene === "boss_10f") uiLine(0, `BOSS HP  ${bossSys.bossHp} / 8`, "#ff6666");
   else if (scene === "boss_20f") { const t = bossSys.bossTimer / 60; uiLine(0, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "white"); }
@@ -436,7 +442,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
       uiLine(2, `⚠ ${what} REVERSED`, what === "BLOCK" ? "#0055ff" : "red", true);
     }
     if (state.boss50ComboBlocks > 0) {   // コンボブロックの数(使える操作なので残す)
-      ctx.fillStyle = "#ffcc00"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText(`COMBO BLOCKS  ${state.boss50ComboBlocks}   [W]`, canvasX, GAME_TOP + 760);
+      ctx.fillStyle = "#ffcc00"; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText(`COMBO BLOCKS  ${state.boss50ComboBlocks}   [W]`, canvasX, GAME_TOP + 768);   // [本家108] 本家と同じ大きさ(18ポイント)
     }
   } else if (scene === "boss_60f") {
     uiLine(0, `FLOW  ${bossSys.getBoss60FlowDisplay()}`, bossSys.boss60Flow === "down" ? "#00eeff" : "#ff8800");
@@ -454,11 +460,12 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
   }
 
   if (!scene.startsWith("boss_") && state.comboEverActivated) {
-    if (state.comboCount >= 1) { ctx.fillStyle = "#ff4400"; ctx.font = "bold 40px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboCount} COMBO!!`, canvasX, GAME_TOP + 260); }
-    ctx.fillStyle = "#ffcc00"; ctx.font = "bold 18px 'DotGothic16', sans-serif"; ctx.fillText("COMBO BLOCKS", canvasX, GAME_TOP + 340);
-    ctx.fillStyle = "#ffffff"; ctx.font = "bold 64px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboBlocks}`, canvasX, GAME_TOP + 410);
-    if (state.comboCount >= 1) { ctx.fillStyle = "#aaffaa"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(state.comboTimer / 60).toFixed(1)}s`, canvasX, GAME_TOP + 510); }   // [本家] コンボの残り時間
-    ctx.fillStyle = "#00eeff"; ctx.font = "bold 15px 'DotGothic16', sans-serif"; ctx.fillText("[W] コンボブロック使用", canvasX, GAME_TOP + 570);
+    // [本家108] 文字の大きさを本家にそろえた(本家の tk のポイント ×4/3 = ピクセル)。位置は本家の文字の真ん中に合わせる
+    if (state.comboCount >= 1) { ctx.fillStyle = "#ff4400"; ctx.font = "bold 53px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboCount} COMBO!!`, canvasX, GAME_TOP + 260 + 18); }
+    ctx.fillStyle = "#ffcc00"; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.fillText("COMBO BLOCKS", canvasX, GAME_TOP + 340 + 8);
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 85px 'DotGothic16', sans-serif"; ctx.fillText(`${state.comboBlocks}`, canvasX, GAME_TOP + 410 + 29);
+    if (state.comboCount >= 1) { ctx.fillStyle = "#aaffaa"; ctx.font = "bold 27px 'DotGothic16', sans-serif"; ctx.fillText(`REMAIN: ${(state.comboTimer / 60).toFixed(1)}s`, canvasX, GAME_TOP + 510 + 9); }   // [本家] コンボの残り時間
+    ctx.fillStyle = "#00eeff"; ctx.font = "bold 20px 'DotGothic16', sans-serif"; ctx.fillText("[W] コンボブロック使用", canvasX, GAME_TOP + 570 + 7);
   } else if (!scene.startsWith("boss_")) {
     ctx.fillStyle = "#aaaaaa"; ctx.font = "bold 13px 'DotGothic16', sans-serif";
     let ct = ["CONTROLS","", "[A]/[D]: プレイヤー移動", "[Space]: ジャンプ", "[S]: しゃがみ", "[↓]: ブロック加速", "[↑]: ハードドロップ", "[←]/[→]: ブロック移動", "[Q]/[E]: ブロック回転", "[W]: コンボブロック使用", "[Esc]: ポーズ"];
@@ -486,14 +493,15 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     const fy = baseY - (f - startF) * floorGap; if (fy < GAME_TOP + 230) continue;
     let lineCol = f === state.floor ? "yellow" : "#444444", textCol = f === state.floor ? "yellow" : "gray";
     ctx.strokeStyle = lineCol; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mapLeftX + 80, fy); ctx.lineTo(mapRightX - 100, fy); ctx.stroke();
-    ctx.fillStyle = textCol; ctx.font = "bold 24px 'DotGothic16', sans-serif"; ctx.textAlign = "left";
-    let fText = f === 10 ? "10F(BOSS)" : f === 20 ? "20F(BOSS)" : f === 30 ? "30F(BOSS)" : f === 40 ? "40F(BOSS)" : f === 50 ? "50F(BOSS)" : `${f} F`; // 【50F追加】
-    ctx.fillText(fText, mapLeftX + 30, fy + 8);
+    // [本家108] 文字の大きさを本家にそろえた(本家の tk のポイント ×4/3 = ピクセル)。ボスの階は「10 F (BOSS)」〜「90 F (BOSS)」
+    ctx.fillStyle = textCol; ctx.font = "bold 32px 'DotGothic16', sans-serif"; ctx.textAlign = "left";
+    const fText = (f % 10 === 0 && f <= 90) ? `${f} F (BOSS)` : `${f} F`;
+    ctx.fillText(fText, mapLeftX + 30, fy + 11);
     if (f === state.floor) {
       // [本家] 「◆ NOW」は、その階の中で消したライン数のぶん上へ進む。下に「ASCENT PROGRESS」
       const progressY = fy - Math.trunc((state.floorLines / LINES_PER_FLOOR) * floorGap);
-      ctx.fillStyle = "#ff3333"; ctx.font = "bold 16px 'DotGothic16', sans-serif"; ctx.textAlign = "right"; ctx.fillText("◆ NOW", mapRightX - 40, progressY + 5);
-      if (!scene.startsWith("boss_")) { ctx.fillStyle = "lightgreen"; ctx.font = "italic 12px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText(`ASCENT PROGRESS: ${state.floorLines} / ${LINES_PER_FLOOR} LINES`, mapCenterX, fy + 34); }
+      ctx.fillStyle = "#ff3333"; ctx.font = "bold 21px 'DotGothic16', sans-serif"; ctx.textAlign = "right"; ctx.fillText("◆ NOW", mapRightX - 40, progressY + 7);
+      if (!scene.startsWith("boss_")) { ctx.fillStyle = "lightgreen"; ctx.font = "italic 16px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText(`ASCENT PROGRESS: ${state.floorLines} / ${LINES_PER_FLOOR} LINES`, mapCenterX, fy + 36); }
     }
   }
 
@@ -531,10 +539,10 @@ function tutDrawOverlay(ctx, tutState, width, height, gameLeft, gameTop, gameRig
   else if (sd.highlight === "player") { ctx.strokeStyle = "#00ff88"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, gameBottom - gameTop); ctx.setLineDash([]); }
   else if (sd.highlight === "block") { ctx.strokeStyle = "#ffaa00"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, 200); ctx.setLineDash([]); }
 
-  // [Web版] スマホ(縦画面)では、文章を移動パネルの上の箱に出す(ゲーム画面の中だと小さすぎて読めないため)
+  // [Web版] スマホモード(横画面)では、文章を左上の箱に出す(ゲーム画面の中だと小さすぎて読めないため)
   if (window.TOUCH_LAYOUT) {
     const blink = (tutPromptBlinkFrame - 1) % (TUT_PROMPT_BLINK_ON + TUT_PROMPT_BLINK_OFF) < TUT_PROMPT_BLINK_ON;
-    const prompt = !tutState.started ? "▶ ゲーム画面をタップでOK" : !tutState.isCleared ? "" : sd.condition_type === "wait_input" ? "▶ ゲーム画面をタップで次へ" : "▶ 達成！ ゲーム画面をタップで次へ";
+    const prompt = !tutState.started ? "▶ 盤面をタップでOK" : !tutState.isCleared ? "" : sd.condition_type === "wait_input" ? "▶ 盤面をタップで次へ" : "▶ 達成！ 盤面をタップで次へ";
     setTouchTutorial(`STEP ${sd.step} / ${TUTORIAL_STEPS.length}`, sd.touch_text || sd.text, blink ? prompt : "");
     return;
   }

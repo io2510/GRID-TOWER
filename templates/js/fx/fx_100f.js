@@ -248,7 +248,7 @@
     FX.drawScreenOverlay(w, h, boardRect(pb));
     // [本家100] カウントダウン・「DEFEAT」の文字は、予告ゲージなどの演出より手前(突入の暗転・カットインよりは奥)
     // 「VICTORY!」は出さない(エンディングに任せる)。[本家98] スローモーション中は「DEFEAT」も出さない
-    battle.drawTexts(ctx, !(battle.result === "victory" || (battle.result === "defeat" && FX.slowmoActive())));
+    if (!(window.MOBILE && MOBILE.playView())) battle.drawTexts(ctx, !(battle.result === "victory" || (battle.result === "defeat" && FX.slowmoActive())));
     FX.drawSlowmo(w, h);
     FX.drawSequenceOverlay(w, h);
   };

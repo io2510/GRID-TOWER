@@ -33,9 +33,10 @@
   function vkUp(sym) { if (!held.has(sym)) return; held.delete(sym); handleKeyUp(sym); }
   function vkTap(sym) { handleKeyDown(sym, false); handleKeyUp(sym); }
   // パネルが効かないシーン(タイトル・ゲームオーバーなど)へ移ったら、押しっぱなしの仮想キーを離す
-  setInterval(() => { if (!blockPanelActive() && held.size) { for (const k of [...held]) vkUp(k); hideStick(); playerPointerId = null; } }, 100);
+  setInterval(() => { if (!blockPanelActive() && scene !== "ending_100f" && held.size) { for (const k of [...held]) vkUp(k); hideStick(); playerPointerId = null; } }, 100);
   // 60Fの水流が上向きのときは、↓がハードドロップ・↑が加速になる(キーボードと同じ)
   const upward = () => scene === "boss_60f" && bossSys.isBoss60UpwardActive();
+  window.TOUCH = { vkDown, vkUp, vkTap, upward, panelActive, blockPanelActive };   // [Web版] スマホモード(mobile_mode.js)も同じ仮想キーを使う
 
   // ---------- プレイヤー移動パネル（8方向スワイプ） ----------
   const SWIPE_THRESHOLD = 16; // px（パネル内座標系）

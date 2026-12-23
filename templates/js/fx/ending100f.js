@@ -818,8 +818,16 @@
       const col = mix(BG, "#ffffff", Math.min(1, (this.idle - ARROW_IDLE_FRAMES) / 20)), w = 120, h = 70;
       TK.polygon([gx - w / 2, y - h * 0.22, gx + w * 0.08, y - h * 0.22, gx + w * 0.08, y - h / 2, gx + w / 2, y, gx + w * 0.08, y + h / 2, gx + w * 0.08, y + h * 0.22, gx - w / 2, y + h * 0.22], { fill: col, outline: "" });
     }
+    authInfo() {   // [Web版] スマホモード: 「認証サレマシタ」をスマホの盤面の真ん中に描くための情報
+      if (this.phase !== 7) return null;
+      const t = this.t - AUTH_AT;
+      if (t < 0 || t >= AUTH_FRAMES) return null;
+      const k = t < 10 ? easeOut(t / 10) : t > AUTH_FRAMES - 10 ? easeOut((AUTH_FRAMES - t) / 10) : 1;
+      return { k, text: AUTH_TEXT, color: Math.floor(t / 20) % 2 === 0 ? "#66ff99" : "#ccffdd" };
+    }
     drawAuth() {
       if (this.phase !== 7) return;
+      if (window.MOBILE && MOBILE.playView()) return;   // [Web版] スマホモードでは mobile_mode.js が描く
       const t = this.t - AUTH_AT;
       if (t < 0 || t >= AUTH_FRAMES) return;
       const cx = this.W / 2, cy = this.H / 2;
