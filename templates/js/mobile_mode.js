@@ -53,6 +53,12 @@
   #mobileRotate{display:none;position:absolute;inset:0;z-index:30;background:#0a0a12;color:#ffffff;font-family:'DotGothic16',sans-serif;font-size:20px;text-align:center;flex-direction:column;align-items:center;justify-content:center;gap:18px;}
   #mobileRotate button,#mobileExit{font-family:'DotGothic16',sans-serif;font-size:14px;color:#cfd6ff;background:#14141f;border:1px solid #4a4a66;border-radius:6px;padding:8px 14px;}
   #mobileExit{display:none;position:absolute;right:10px;top:10px;z-index:20;}
+  #mobileHint{display:none;position:absolute;left:50%;transform:translate(-50%,-100%);white-space:nowrap;font-family:'DotGothic16',sans-serif;font-size:17px;color:#ffff66;text-align:center;z-index:20;pointer-events:none;animation:mHintBlink 1.2s ease-in-out infinite;}
+  @keyframes mHintBlink{0%,100%{opacity:1;}50%{opacity:0.35;}}
+  #mobileCmd{display:none;position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:40;background:rgba(10,10,20,0.95);border:2px solid #5a7cff;border-radius:8px;padding:10px 14px;font-family:'DotGothic16',sans-serif;color:#ffffff;text-align:center;}
+  #mobileCmd .cHelp{font-size:12px;color:#aab;margin-bottom:6px;}
+  #mobileCmd input{font-family:'DotGothic16',sans-serif;font-size:22px;width:90px;text-align:center;background:#000;color:#fff;border:1px solid #5a7cff;border-radius:4px;padding:4px;}
+  #mobileCmd button{font-family:'DotGothic16',sans-serif;font-size:15px;margin-left:8px;padding:6px 12px;color:#fff;background:#1d2a55;border:1px solid #5a7cff;border-radius:6px;}
   #mobileView #touchTutorial{top:auto;left:8px;right:auto;font-size:13px;padding:6px 8px;}
   `;
   document.head.appendChild(css);
@@ -72,6 +78,43 @@
   rotate.innerHTML = "<div>スマホを横向きにしてください</div>";
   const rotateBack = el("button", null, rotate);
   rotateBack.textContent = "縦画面に戻す";
+  const hint = el("div", "mobileHint");
+  hint.textContent = "スマホの人はここをタップ ▼";
+  // [Web版] ショートカット入力(スマホモードのタイトルで、画面の右側を下に3回スワイプ)。PCで数字を打って Enter と同じ
+  const cmdBox = el("div", "mobileCmd");
+  cmdBox.innerHTML = '<div class="cHelp">ショートカット(1〜100 = その階から)<br>101 = エンディング / 102 = エンドロール</div>';
+  const cmdInput = el("input", null, cmdBox);
+  Object.assign(cmdInput, { type: "text", inputMode: "numeric", maxLength: 3, pattern: "[0-9]*", autocomplete: "off" });
+  const cmdOk = el("button", null, cmdBox), cmdCancel = el("button", null, cmdBox);
+  cmdOk.textContent = "OK"; cmdCancel.textContent = "やめる";
+  const closeCmd = () => { cmdBox.style.display = "none"; cmdInput.value = ""; cmdInput.blur(); };
+  function runCmd() {
+    const n = parseInt(cmdInput.value.replace(/[^0-9]/g, ""), 10);
+    closeCmd();
+    if (scene !== "title") return;
+    if (n >= 1 && n <= 100) startFromFloor(n);
+    else if (n === ENDING_SHORTCUT) startEndingShortcut();
+    else if (n === CREDITS_SHORTCUT) startCreditsShortcut();
+  }
+  cmdOk.addEventListener("click", runCmd);
+  cmdCancel.addEventListener("click", closeCmd);
+  cmdInput.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") runCmd(); });   // ゲームのキー操作には渡さない
+  cmdInput.addEventListener("keyup", e => e.stopPropagation());
+  const CMD_SWIPES = 3, CMD_SWIPE_DY = 50, CMD_WINDOW_MS = 3000;
+  let cmdSwipe = null, cmdCount = 0, cmdFirstAt = 0;
+  window.addEventListener("pointerdown", e => {
+    if (!active() || scene !== "title" || cmdBox.style.display === "block") { cmdSwipe = null; return; }
+    cmdSwipe = e.clientX > window.innerWidth / 2 ? { x: e.clientX, y: e.clientY } : null;
+  }, true);
+  window.addEventListener("pointerup", e => {
+    if (!cmdSwipe) return;
+    const dx = e.clientX - cmdSwipe.x, dy = e.clientY - cmdSwipe.y;
+    cmdSwipe = null;
+    if (dy < CMD_SWIPE_DY || Math.abs(dx) > dy * 0.6) return;   // 下向きのスワイプだけ数える
+    const now = performance.now();
+    if (now - cmdFirstAt > CMD_WINDOW_MS) { cmdCount = 0; cmdFirstAt = now; }
+    if (++cmdCount >= CMD_SWIPES) { cmdCount = 0; cmdBox.style.display = "block"; cmdInput.value = ""; cmdInput.focus(); }
+  }, true);
   const exitBtn = el("button", "mobileExit");
   exitBtn.textContent = "縦画面に戻す";
   const mctx = mc.getContext("2d");
@@ -128,11 +171,13 @@
     const tt = document.getElementById("touchTutorial"), playerPad = document.getElementById("playerPad");
     const portraitPhone = !landscape() && isTouch();
     switchBtn.style.display = (!enabled && portraitPhone) ? "block" : "none";
+    hint.style.display = switchBtn.style.display;
     if (portraitPhone) {   // 縦画面では今までの操作パネルは出さず、「スマホモードに変更」ボタンだけにする
       touchEl.style.display = "none";
       window.TOUCH_LAYOUT = false;   // チュートリアルの文章は、ゲーム画面の中に出す(PCと同じ)
       const canvasH = SCREEN_HEIGHT * window.innerWidth / SCREEN_WIDTH;
       switchBtn.style.top = (canvasH + Math.max(0, window.innerHeight - canvasH) / 2) + "px";
+      hint.style.top = (canvasH + Math.max(0, window.innerHeight - canvasH) / 2 - 46) + "px";   // ボタンの上に「ここをタップ」
     }
     rotate.style.display = (enabled && !landscape() && isTouch()) ? "flex" : "none";
     if (active()) {
@@ -366,6 +411,7 @@
   // main.js の renderFrame の後に毎回呼ぶ
   function afterRender() {
     exitBtn.style.display = (active() && scene === "title") ? "block" : "none";
+    if (cmdBox.style.display === "block" && !(active() && scene === "title")) closeCmd();
     if (!active()) { if (view !== "full") setView("full"); return; }
     updateCam();
     const want = wantPlayView() ? "play" : "full";
