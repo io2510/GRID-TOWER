@@ -17,6 +17,8 @@ const SEESAW_GUARD_H = 45;
 const MAX_TILT_RADIAN = 35.0 * Math.PI / 180.0;
 const BOSS70_WIN_TIMER_MAX = 180;
 const BOSS70_WIN_RECOVER_RATE = 0;   // [本家107] 0 = ラインより下にいる間も、たまった時間は減らない
+const BOSS20_STEPS_PER_SEC = 34;                       // [本家109] 20Fの時間表示: ゲームは1秒に約34回進む
+const BOSS20_TIME_LIMIT = 180 * BOSS20_STEPS_PER_SEC;   // [本家109] 実際の時間で180秒(6120回)
 // 70F の物理は Chipmunk-js(js/lib/cp.js)で、本家の pymunk と同じ構成を再現する(js/boss70.js)。
 // 質量・慣性モーメント(moment_for_box相当 × 乗数6.0)・バネ・減衰は本家と同じ値。
 const SEESAW_MASS = 300.0;

@@ -427,7 +427,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     ctx.fillText(text, canvasX, GAME_TOP + BOSS_UI_Y + row * BOSS_UI_GAP + 11);
   };
   if (scene === "boss_10f") uiLine(0, `BOSS HP  ${bossSys.bossHp} / 8`, "#ff6666");
-  else if (scene === "boss_20f") { const t = bossSys.bossTimer / 60; uiLine(0, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "white"); }
+  else if (scene === "boss_20f") { const t = bossSys.bossTimer / BOSS20_STEPS_PER_SEC; uiLine(0, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "white"); }
   else if (scene === "boss_30f") {
     uiLine(0, `BOSS HP  ${bossSys.boss30Hp} / 3`, "#ff6666");
     const t = bossSys.boss30Timer / 60; uiLine(1, `TIME  ${t.toFixed(2)}s`, t < 5 ? "red" : "yellow");

@@ -198,7 +198,7 @@
     const b = bossSys;
     switch (scene) {
       case "boss_10f": return [b.bossHp / 8, null];
-      case "boss_20f": return [b.bossTimer / 10800, `${(b.bossTimer / 60).toFixed(1)}s`];
+      case "boss_20f": return [b.bossTimer / BOSS20_TIME_LIMIT, `${(b.bossTimer / BOSS20_STEPS_PER_SEC).toFixed(1)}s`];
       case "boss_30f": return [b.boss30Hp / 3, b.trapActive ? `⚠ TRAP ${(b.trapTimer / 60).toFixed(1)}s` : `TIME ${(b.boss30Timer / 60).toFixed(1)}s`, b.trapActive ? "#ff5555" : "#ffee88"];
       case "boss_40f": return [b.bossTimer / 3600, `${(b.bossTimer / 60).toFixed(1)}s`];
       case "boss_50f": {
@@ -408,15 +408,21 @@
   const upward = () => T() && T().upward();
   const softKey = () => (upward() ? "up" : "down"), hardKey = () => (upward() ? "down" : "up");
   const BLOCK_KEYS = ["left", "right", "down", "up"];
+  // 最初に触った指 = スワイプ(押している間ずっと)。スワイプ中に別の指でタップ = 回転(スワイプはそのまま続く)
   let rp = null;
+  const taps = new Map();   // スワイプ以外の指(タップの候補)
+  const rotateAt = (x) => { const r = rightPad.getBoundingClientRect(); T().vkTap(x < r.left + r.width / 2 ? "q" : "e"); };   // 左半分 = 左回転、右半分 = 右回転
   rightPad.addEventListener("pointerdown", e => {
     e.preventDefault();
     if (!okBlock()) return;
-    rightPad.setPointerCapture(e.pointerId);
+    try { rightPad.setPointerCapture(e.pointerId); } catch (err) {}
+    if (rp) { taps.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), maxD: 0 }); return; }
     rp = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), maxD: 0, hardDone: false };
     Object.assign(blockBase.style, { display: "block", left: e.clientX + "px", top: e.clientY + "px" });
   });
   rightPad.addEventListener("pointermove", e => {
+    const tp = taps.get(e.pointerId);
+    if (tp) { tp.maxD = Math.max(tp.maxD, Math.hypot(e.clientX - tp.x, e.clientY - tp.y)); return; }
     if (!rp || e.pointerId !== rp.id) return;
     let dx = e.clientX - rp.x, dy = e.clientY - rp.y;
     const d = Math.hypot(dx, dy);
@@ -433,15 +439,18 @@
     else setKeys([softKey()], BLOCK_KEYS);                                     // 真下: ソフトドロップ
   });
   const endRight = e => {
+    const tp = taps.get(e.pointerId);
+    if (tp) {   // スワイプ中の別の指: 動かさずに離したら回転
+      taps.delete(e.pointerId);
+      if (T() && okBlock() && e.type === "pointerup" && tp.maxD < TAP_MOVE && performance.now() - tp.t < TAP_MS) rotateAt(e.clientX);
+      return;
+    }
     if (!rp || e.pointerId !== rp.id) return;
     const tap = rp.maxD < TAP_MOVE && performance.now() - rp.t < TAP_MS;
     rp = null; blockBase.style.display = "none";
     if (!T()) return;
     setKeys([], BLOCK_KEYS);
-    if (tap && okBlock() && e.type === "pointerup") {   // タップ: パネルの左半分 = 左回転、右半分 = 右回転
-      const r = rightPad.getBoundingClientRect();
-      T().vkTap(e.clientX < r.left + r.width / 2 ? "q" : "e");
-    }
+    if (tap && okBlock() && e.type === "pointerup") rotateAt(e.clientX);   // 1本指のタップ: 回転
   };
   rightPad.addEventListener("pointerup", endRight);
   rightPad.addEventListener("pointercancel", endRight);
@@ -456,7 +465,7 @@
   function releaseAll() {
     if (!T()) return;
     setKeys([], STICK_KEYS.concat(BLOCK_KEYS));
-    lp = rp = null;
+    lp = rp = null; taps.clear();
     stickBase.style.display = stickKnob.style.display = blockBase.style.display = "none";
   }
 

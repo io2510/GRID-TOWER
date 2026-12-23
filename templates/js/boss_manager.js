@@ -110,7 +110,7 @@ class BossManager {
         }
       }
       state.nextSerial += 1;
-      this.bossTimer = 3600;
+      this.bossTimer = BOSS20_TIME_LIMIT;   // [本家109] 実際の時間で180秒
       this.targetReached = false;
     } else if (floor === 30) {
       this.boss30PhaseIndex = 0;
