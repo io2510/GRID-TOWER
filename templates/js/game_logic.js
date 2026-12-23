@@ -781,10 +781,13 @@ function updateBlockMove(state, fb, bms) {
   bms.holdFrames += 1;
 }
 
-// ---- [本家75] 積み上がりによるゲームオーバー(通常フロアのみ) ----
+// ---- [本家75] 積み上がりによるゲームオーバー(通常フロアと、[本家108] ブロックを積むボス戦) ----
 // 落下中のブロックが、置かれたブロックと重なっているか。そろって消える予定の行(0を含まない行)は含めない。
+// [本家108] ブロックを積むボス戦(10F・30F・50F・90F)も、通常フロアと同じく判定する
+//   (20Fは出現位置のすぐ下に地形があり、40F・70F・80Fは落下ブロックが無い、60Fは水流で向きが変わるので対象外)
+const BLOCK_OUT_SCENES = ["game", "boss_10f", "boss_30f", "boss_50f", "boss_90f"];
 function isBlockOut(state, fb) {
-  if (scene !== "game") return false;
+  if (!BLOCK_OUT_SCENES.includes(scene)) return false;
   for (const [gx, gy] of fb.getCells()) {
     if (gx >= 0 && gx < MAP_WIDTH && gy >= 0 && gy < MAP_HEIGHT) {
       const row = state.blockMap[gy];
@@ -818,7 +821,7 @@ let pendingVictory = null;
 const BOSS_NAMES = { 10: "10F BOSS", 20: "20F BOSS", 30: "30F BOSS", 40: "40F BOSS", 50: "50F BOSS", 60: "60F BOSS", 70: "70F BOSS", 80: "80F BOSS", 90: "90F BOSS" };
 // [本家91] ボス突入のカットインで、ボス名のあとに出す「目標」
 const BOSS_GOALS = {
-  10: "列を8本消して ボスを倒せ!", 20: "60秒以内に\n右上のゴールへたどり着け!", 30: "青いマスを全部うめろ!\n赤いマスはうめるな",
+  10: "列を8本消して ボスを倒せ!", 20: "3分以内に\n右上のゴールへたどり着け!", 30: "青いマスを全部うめろ!\n赤いマスはうめるな",
   40: "レーザーをよけて\n60秒生きのびろ!", 50: "降ってくる文字ブロックを\n全部こわせ!", 60: "列を4本消すたびに水流が変わる!\n合計16本消せ",
   70: "シーソーのバランスを保って\n緑のラインに3秒立て!", 80: "トゲをよけて\n右上のゴールへ!", 90: "化学反応のミッションを\n10回クリアせよ!", 100: "CPUとの対戦に勝て!",
 };
