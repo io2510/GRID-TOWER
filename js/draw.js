@@ -539,10 +539,10 @@ function tutDrawOverlay(ctx, tutState, width, height, gameLeft, gameTop, gameRig
   else if (sd.highlight === "player") { ctx.strokeStyle = "#00ff88"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, gameBottom - gameTop); ctx.setLineDash([]); }
   else if (sd.highlight === "block") { ctx.strokeStyle = "#ffaa00"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); ctx.strokeRect(gameLeft, gameTop, gameRight - gameLeft, 200); ctx.setLineDash([]); }
 
-  // [Web版] スマホ(縦画面)では、文章を移動パネルの上の箱に出す(ゲーム画面の中だと小さすぎて読めないため)
+  // [Web版] スマホモード(横画面)では、文章を左上の箱に出す(ゲーム画面の中だと小さすぎて読めないため)
   if (window.TOUCH_LAYOUT) {
     const blink = (tutPromptBlinkFrame - 1) % (TUT_PROMPT_BLINK_ON + TUT_PROMPT_BLINK_OFF) < TUT_PROMPT_BLINK_ON;
-    const prompt = !tutState.started ? "▶ ゲーム画面をタップでOK" : !tutState.isCleared ? "" : sd.condition_type === "wait_input" ? "▶ ゲーム画面をタップで次へ" : "▶ 達成！ ゲーム画面をタップで次へ";
+    const prompt = !tutState.started ? "▶ 盤面をタップでOK" : !tutState.isCleared ? "" : sd.condition_type === "wait_input" ? "▶ 盤面をタップで次へ" : "▶ 達成！ 盤面をタップで次へ";
     setTouchTutorial(`STEP ${sd.step} / ${TUTORIAL_STEPS.length}`, sd.touch_text || sd.text, blink ? prompt : "");
     return;
   }
