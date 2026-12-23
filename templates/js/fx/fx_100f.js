@@ -137,6 +137,7 @@
       const landing = {}; for (const b of [pb, cb]) landing[b.name] = [b.avatar.isGrounded, b.avatar.vy];
       const pPlaced = pb.piecesPlacedTotal;
       const cHp = cb.avatar.hp, cPos = avatarScreenPos(cb), cPhase = cb.bossPhase;
+      const resBefore = battle.result;
       status = battle.update();
       if (pb.avatar.hp < pHp) {
         FX.onPlayerHit(pPos[0], pPos[1], 15, pb.avatar.halfH);
@@ -144,6 +145,8 @@
         if (pb.avatar.hp <= 0) FX.startSlowmo();   // [本家98] 最後の一撃: スローモーション
       }
       if (cb.avatar.hp < cHp) FX.onEnemyHit(cPos[0], cPos[1], cb.bossPhase !== cPhase);
+      if (window.MOBILE && MOBILE.active() && !FX.slowmoActive() && ((cb.avatar.hp < cHp && cb.avatar.hp <= 0) || (resBefore === null && battle.result === "victory")))
+        FX.startSlowmo();   // [Web版] スマホモード: ボスを倒した瞬間もスローモーション(PC版は今まで通り)
       if (cb.bossPhase !== cPhase) { finishReplay(pb); finishReplay(cb); }
       checkBeams(pb); checkBeams(cb);
       updateReplay(pb); updateReplay(cb);

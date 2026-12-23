@@ -109,6 +109,7 @@
   const RUN_ORDER = ["run1", "run2", "run3", "run2"], RUN_FRAMES_PER_STEP = 5;
   const CODE_FADE_OUT = 60, REBUILD_DELAY = 20, REBUILD_FLY_FRAMES = 30, REBUILD_STAGGER = 70, RECOLOR_AT = 60, RECOLOR_FLASH = 16;
   const CHALLENGER_AT = 130, CHALLENGER_SHAKE = [8, 12], CLEAR_AFTER_LAND = 50;
+  const MOBILE_CHALLENGER_EXTRA = 70;   // [Web版] スマホモード: 盤面の組み直し(〜126)の後、左の盤面へスクロールする時間(約2秒)
   const CLEAR_TEXT = "GAME CLEAR", CLEAR_FONT = ["Arial", 110, "bold"], CLEAR_COLOR = "#ffdd00", CLEAR_POP_FRAMES = 10, CLEAR_POP_SIZES = [150, 134, 122, 114];
   const STATS_AT = [24, 34, 44], STATS_FONT = ["Arial", 30, "bold"];
   const UNLOCK_AT = 90, UNLOCK_TITLE = "ENDLESS MODE UNLOCKED", UNLOCK_TEXT = "エンドレスモードが解禁されました";
@@ -647,7 +648,7 @@
     dropChallenger() { const [x0, , x1] = this.P.rect; this.challenger = { x: (x0 + x1) / 2, y: -AV_HALF_H * 2, vy: 0, landed: false, landT: null }; }
     update8() {
       if (this.t === RECOLOR_AT && this.player.who !== "boss100") { FX.cue("recolor");   /* [本家106] ふつうは変身で、もう変わっている */ this.setBossColor(); this.recolorFlash = RECOLOR_FLASH; FX.shake(6, 10); }
-      if (this.t === CHALLENGER_AT) this.dropChallenger();
+      if (this.t === CHALLENGER_AT + (window.MOBILE && MOBILE.active() ? MOBILE_CHALLENGER_EXTRA : 0)) this.dropChallenger();   // [Web版] スマホモードは、左の盤面へスクロールし終わってから
       const ch = this.challenger;
       if (ch && !ch.landed) {
         ch.vy = Math.min(AV_MAX_FALL, ch.vy + AV_GRAVITY); ch.y += ch.vy;

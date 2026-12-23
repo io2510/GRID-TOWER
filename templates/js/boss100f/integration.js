@@ -41,7 +41,7 @@ function updateBoss100F() {
     if (battle100f.matchStarted && battle100f.result === null && !FX.isFrozen()) runStats.b100Sec += GAME_STEP_MS / 1000;
   }
   // [本家92] 通常プレイから入った試合でCPUを倒した瞬間に、対戦の処理(CPUの思考)を止めてエンディングへ
-  if (b100FromGame && battle100f.result === "victory") { startEnding100(); return; }
+  if (b100FromGame && battle100f.result === "victory") { if (window.MOBILE && MOBILE.victoryHold()) return; /* [Web版] スマホモード: スローとスクロールを見せてから */ startEnding100(); return; }
   if (r === "victory" || r === "defeat") {
     b100Result = r;
     const goCells = (b100FromGame && r === "defeat") ? FX100.captureCells() : null;   // 片付ける前に写し取る

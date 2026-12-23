@@ -20,8 +20,9 @@
   const PLAY_SCENES = ["game", "tutorial", "boss_10f", "boss_20f", "boss_30f", "boss_40f", "boss_50f", "boss_60f", "boss_70f", "boss_80f", "boss_90f", "boss_100f"];
   const BOARD_SRC = [GAME_LEFT, GAME_TOP, GAME_RIGHT - GAME_LEFT, GAME_BOTTOM - GAME_TOP];   // 普通の盤面(切り出す所)
   const B100_TOP = 60, B100_W = 640, B100_H = 1000;                                          // 100Fの盤面(battle.js と同じ)
-  const CAM_EASE = 0.12;              // スクロールの速さ(1コマで残りのこの割合だけ近づく。約0.5秒で着く)
   const COUNT_SCROLL_AT = 2 * 60;     // 100F: カウントダウンが2つ進んだら自分の盤面へ
+  const COUNT_SCROLL_LEN = 2 * 60;    // 100F: カウントダウン2つぶん(「3」「2」の間)かけて、ゆっくりスクロール
+  const PAUSE_PANEL = [680, 215, 560, 650];   // PC版のポーズの枠(draw.js drawPause と同じ位置)
   const GAUGE_W_CELLS = 1 / 5;        // 100F: お邪魔ブロックのゲージの幅(マス)
   const GAUGE_MIN_PX = 3;
   // ブロック操作のスワイプ
@@ -206,34 +207,58 @@
   // ---------------- どちらの見せ方にするか ----------------
   function wantPlayView() {
     if (!active()) return false;
+    if (scene === "pause") return PLAY_SCENES.includes(prevScene);   // ポーズ: 止めた盤面の上に、大きくポーズの枠を出す
     if (scene === "ending_100f") return !!ending100 && ending100.phase < 9;
     if (!PLAY_SCENES.includes(scene)) return false;
     const seq = FX.seqKind ? FX.seqKind() : null;
-    if (seq === "intro") return false;   // ボス突入のカットイン・目標カードは画面全体で
+    if (seq === "intro") return !FX.introDark();   // ボス突入: 真っ暗になってからのカットイン・目標カードだけ画面全体で
     return true;
   }
 
   // ---------------- 100F のカメラ ----------------
   const b100Center = (b) => b.originX + B100_W / 2;
+  // カメラの行き先: [x, 種類]。種類が変わったら、今の位置から CAM_PAN_MS かけてゆっくりスクロールする。
+  //   種類 "follow"(自機に合わせる)は、スクロールし終わったらそのまま自機を追いかける
+  const CAM_PAN_MS = 1800;
+  const REBUILD_DONE_T = 126;   // エンディング場面8: 盤面の組み直しが終わるころ(ending100f.js REBUILD_DELAY + REBUILD_STAGGER + 6 + REBUILD_FLY_FRAMES)
+  const cpuDown = () => battle100f.result === "victory" || (battle100f.cpu && battle100f.cpu.avatar.hp <= 0);
   function camTarget() {
     if (scene === "boss_100f" && battle100f && battle100f.player) {
-      if (!battle100f.matchStarted && battle100f.countdownFrame < COUNT_SCROLL_AT) return b100Center(battle100f.cpu);
-      return b100Center(battle100f.player);
+      if (cpuDown()) return [b100Center(battle100f.cpu), "C"];   // ボスのHPが0: スローモーションの間にボスの盤面へ
+      return [b100Center(battle100f.player), "P"];
     }
     if (scene === "ending_100f" && ending100) {
       const e = ending100, pc = (e.P.rect[0] + e.P.rect[2]) / 2, cc = (e.C.rect[0] + e.C.rect[2]) / 2;
-      if (e.phase <= 5) return cc;                                                  // 撃破〜爆散〜壁が崩れる: ボスの盤面
-      if (e.phase <= 7) return Math.max(pc, Math.min(cc, e.player.x));              // 矢印が出たら、自機に合わせて
-      return pc;                                                                    // ボスの姿になったら、左の盤面へ
+      const follow = [Math.max(pc, Math.min(cc, e.player.x)), "follow"];
+      if (e.phase <= 5) return [cc, "C"];                              // 撃破〜爆散〜壁が崩れる: ボスの盤面
+      if (e.phase <= 7) return follow;                                 // 矢印が出たら、自機に合わせて(認証・変身もそのまま)
+      if (e.phase === 8 && e.t < REBUILD_DONE_T) return follow;        // 盤面が組み直されるまで待つ
+      return [pc, "P"];                                                // それから左の盤面へ(次の挑戦者が降ってくる)
     }
     return null;
   }
+  const smooth = (k) => k * k * (3 - 2 * k);
+  let pan = null;   // { kind, from, t0 }
   function updateCam() {
-    const t = camTarget();
-    if (t === null) { camX = null; lastCamScene = scene; return; }
-    if (camX === null || (lastCamScene !== scene && scene === "boss_100f")) camX = t;   // 100Fに入った瞬間は、ボスの盤面から
-    else camX += (t - camX) * CAM_EASE;
+    if (scene === "boss_100f" && battle100f && battle100f.player && !battle100f.matchStarted) {   // カウントダウン中: ボスの盤面 → 自分の盤面へ、ゆっくり
+      const k = smooth(Math.max(0, Math.min(1, (battle100f.countdownFrame - COUNT_SCROLL_AT) / COUNT_SCROLL_LEN)));
+      const c = b100Center(battle100f.cpu), pl = b100Center(battle100f.player);
+      camX = c + (pl - c) * k; lastCamScene = scene; pan = { kind: "P", from: pl, t0: -1e9 }; return;
+    }
+    if (scene === "pause") return;   // ポーズ中はカメラも止める
+    const tg = camTarget();
     lastCamScene = scene;
+    if (tg === null) { camX = null; pan = null; return; }
+    const [t, kind] = tg, now = performance.now();
+    if (camX === null) { camX = t; pan = { kind, from: t, t0: -1e9 }; return; }
+    if (!pan || pan.kind !== kind) pan = { kind, from: camX, t0: now };
+    const k = smooth(Math.min(1, (now - pan.t0) / CAM_PAN_MS));
+    camX = pan.from + (t - pan.from) * k;
+  }
+  // 100F(通常プレイから)でボスを倒したとき: スローモーションと、ボスの盤面へのスクロールが終わるまで、エンディングを待ってもらう
+  function victoryHold() {
+    if (!active()) return false;
+    return FX.slowmoActive() || !pan || pan.kind !== "C" || performance.now() - pan.t0 < CAM_PAN_MS;
   }
 
   // ---------------- 描く ----------------
@@ -338,6 +363,16 @@
     if ((scene === "boss_100f" || scene === "ending_100f") && camX !== null) { sx = camX - B100_W / 2; sy = B100_TOP; sw = B100_W; sh = B100_H; }
     else [sx, sy, sw, sh] = BOARD_SRC;
     mctx.imageSmoothingEnabled = true;
+    // エンディングの認証(プログラムの雨)の間は、盤面の外(スマホの画面の左右)にも同じ倍率で広げて見せる
+    const rain = scene === "ending_100f" && ending100 && ending100.rain ? ending100.rain.level : 0;
+    if (rain > 0) {
+      const k = L.bw / sw;
+      mctx.globalAlpha = Math.min(1, rain);
+      const wx = sx - L.bx / k, ww = L.W / k, over = wx + ww - SCREEN_WIDTH;
+      mctx.drawImage(canvas, wx, sy - L.by / k, ww, L.H / k, 0, 0, L.W, L.H);
+      if (over > 0) mctx.drawImage(canvas, 0, sy - L.by / k, over, L.H / k, L.W - over * k, 0, over * k, L.H);   // 画面の右はしより先は、左はしのプログラムをつなげる
+      mctx.globalAlpha = 1;
+    }
     mctx.drawImage(canvas, sx, sy, sw, sh, L.bx, L.by, L.bw, L.bh);
     mctx.strokeStyle = "#5a5a7a"; mctx.lineWidth = 1; mctx.strokeRect(L.bx - 0.5, L.by - 0.5, L.bw + 1, L.bh + 1);
     return [sx, sy, sw, sh];
@@ -367,7 +402,7 @@
       if (rem > 0) text(String(rem), cx, cy, "#ffff00", Math.round(L.bh * 0.22), "center");
       else text("START!", cx, cy, "#00ff88", Math.round(L.bh * 0.12), "center");
     }
-    if (battle100f.result !== null) text(battle100f.result === "victory" ? "VICTORY!" : "DEFEAT...", cx, cy, battle100f.result === "victory" ? "#ffdd00" : "#ff4444", Math.round(L.bh * 0.1), "center");
+    if (battle100f.result === "defeat" && !FX.slowmoActive()) text("DEFEAT...", cx, cy, "#ff4444", Math.round(L.bh * 0.1), "center");   // PC版と同じく、勝ったときは文字を出さない
   }
   // エンディング: 「認証サレマシタ」は盤面の真ん中に
   function drawEndingOverlay() {
@@ -391,7 +426,22 @@
     else if (sd.highlight === "block") frame(rx0, L.rightPadTop, L.W, L.H, "#ffaa00");
     else if (sd.condition_type === "combo_use") frame(px - 4, L.comboTop - 4, px + L.portW + 4, L.comboTop + L.comboH + 4, "#ffcc33");
   }
+  // ポーズ: ポーズした瞬間のスマホの画面を止めて残し、その上に PC版のポーズの枠を大きく切り出して出す
+  let pauseShot = null, pauseRect = null;
+  function composePause() {
+    if (!pauseShot) {
+      pauseShot = document.createElement("canvas"); pauseShot.width = mc.width; pauseShot.height = mc.height;
+      pauseShot.getContext("2d").drawImage(mc, 0, 0);
+    }
+    mctx.save(); mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.drawImage(pauseShot, 0, 0); mctx.restore();
+    mctx.fillStyle = "rgba(0,0,0,0.55)"; mctx.fillRect(0, 0, L.W, L.H);
+    const [sx, sy, sw, sh] = PAUSE_PANEL, k = Math.min((L.H - 12) / sh, (L.W - 12) / sw), w = sw * k, h = sh * k;
+    pauseRect = [(L.W - w) / 2, (L.H - h) / 2, k];
+    mctx.drawImage(canvas, sx, sy, sw, sh, pauseRect[0], pauseRect[1], w, h);
+  }
   function compose() {
+    if (scene === "pause") { composePause(); return; }
+    pauseShot = null; pauseRect = null;
     mctx.fillStyle = "#0a0a12"; mctx.fillRect(0, 0, L.W, L.H);
     const src = drawBoard();
     draw100fOverlay(src);
@@ -401,15 +451,18 @@
     drawTutorialHighlight();
     // 操作パネルの小さな案内(うすく)
     const hy = L.H - 12, hs = Math.max(10, Math.round(L.H * 0.03));
-    if (scene !== "tutorial") text("スワイプ・長押しで 移動 / ジャンプ", L.bx / 2, hy, "rgba(180,190,255,0.35)", hs, "center", false);
+    const rainOn = scene === "ending_100f" && ending100 && ending100.rain;
+    if (scene !== "tutorial" && !rainOn) text("スワイプ・長押しで 移動 / ジャンプ", L.bx / 2, hy, "rgba(180,190,255,0.35)", hs, "center", false);
     if (scene !== "ending_100f") text("スワイプ: 移動・落下 / タップ: 回転(左・右)", (L.bx + L.bw + L.W) / 2, hy, "rgba(255,220,140,0.35)", hs, "center", false);
     const comboOk = scene !== "boss_100f" && scene !== "ending_100f";
     comboHit.style.display = comboOk ? "block" : "none";
+    leftPad.style.display = rightPad.style.display = "block";
     pauseBtn.style.display = scene === "ending_100f" ? "none" : "flex";
   }
 
   // main.js の renderFrame の後に毎回呼ぶ
   function afterRender() {
+    if (scene === "pause" && view === "play") { leftPad.style.display = rightPad.style.display = comboHit.style.display = pauseBtn.style.display = "none"; }
     exitBtn.style.display = (active() && scene === "title") ? "block" : "none";
     if (cmdBox.style.display === "block" && !(active() && scene === "title")) closeCmd();
     if (!active()) { if (view !== "full") setView("full"); return; }
@@ -505,6 +558,13 @@
   // 盤面のタップ = Enter(チュートリアルでは F も)。縦画面のゲーム画面のタップと同じ
   mc.addEventListener("pointerdown", e => {
     e.preventDefault();
+    if (scene === "pause") {   // ポーズの枠のボタン: PC版の画面の位置に直して、マウスのクリックと同じ処理へ
+      if (!pauseRect) return;
+      const [x0, y0, k] = pauseRect, cx = PAUSE_PANEL[0] + (e.clientX - x0) / k, cy = PAUSE_PANEL[1] + (e.clientY - y0) / k;
+      const r = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true, clientX: r.left + cx * r.width / SCREEN_WIDTH, clientY: r.top + cy * r.height / SCREEN_HEIGHT }));
+      return;
+    }
     handleKeyDown("enter", false); handleKeyUp("enter");
     if (scene === "tutorial" && T()) T().vkTap("f");
   });
@@ -515,5 +575,5 @@
     stickBase.style.display = stickKnob.style.display = blockBase.style.display = "none";
   }
 
-  window.MOBILE = { layout, afterRender, active, playView: () => active() && view === "play" };
+  window.MOBILE = { layout, afterRender, active, victoryHold, playView: () => active() && view === "play" };
 })();
