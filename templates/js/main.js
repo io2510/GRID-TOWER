@@ -392,9 +392,17 @@ function gameStepInner() {
       if (state.bgAnim && state.bgAnim.active) { state.bgAnim.y += 4; if (state.bgAnim.y > GAME_BOTTOM + 200) state.bgAnim.active = false; }
 
       processLineClearQueue(state); updateBlockMove(state, fb, bms);
+      // [Web版] 60F: 水流が切り替わり終わったら、落ちてくるブロックを新しい向きの出口(積まれていない側)から出し直す
+      if (scene === "boss_60f" && bossSys.boss60RespawnFb && !bossSys.isBoss60Transition()) {
+        bossSys.boss60RespawnFb = false;
+        const maxDx = Math.max(...fb.shape.map(([dx]) => dx));
+        fb.x = Math.floor((MAP_WIDTH - maxDx) / 2); fb.y = bossSys.getBoss60SpawnY(fb.shape, 0); fb.timer = 0;
+      }
       if (!blockFrozen && !(scene === "boss_60f" && bossSys.isBoss60Transition()) && !spawnHoldUntilLanded) updateFallingBlock(state, fb, isTut, isTut ? tutState : null);
+      if (!blockFrozen && !spawnHoldUntilLanded && !FX.hideBoard()) pushPlayerByFallingBlock(state, fb, player);   // [Web版] 落ちてくるブロックは自機を押す
       const wasGrounded = player.isGrounded, vyBefore = player.vy;   // [演出] 着地の検出用(読むだけ)
       updatePlayer(state, fb, player);
+      if (!blockFrozen && !spawnHoldUntilLanded && !FX.hideBoard() && scene !== "gameover") pushPlayerByFallingBlock(state, fb, player);   // [Web版] ジャンプでブロックに入り込んだときも押し戻す
       if (wasGrounded && !player.isGrounded && Math.abs(player.vy) >= JUMP_SOUND_MIN_VY) {
         SOUND.play("jump");   // [本家95] 足場から落ちただけのときは鳴らさない
         if (!isTut) runStats.jumps += 1;   // [本家99] ジャンプ回数(記録だけ)
@@ -468,6 +476,7 @@ let titleCmd = "";
 function startFromFloor(n) {
   if (n === 100) { startBoss100F(MAX_HP); return; }
   resetGame();
+  runStats.rankOk = false;   // [Web版] ショートカットで始めたプレイはランキングに登録できない
   // 開始階より下のボスは撃破済み扱い(でないと階層上限でボス階へ引き戻される)
   markBossesClearedBelow(n);
   state.floor = n; state.notifiedFloor = n; state.floorLines = 0;
@@ -672,7 +681,7 @@ canvas.addEventListener("mousedown", e => {
     // [本家95/96] ボタンの音(ポーズを閉じるボタンだけ「ピポッ」)
     if (hitBtn("btn_resume", x, y)) SOUND.play("pause_close");
     else if (Object.keys(_btnRects).some(t => hitBtn(t, x, y))) SOUND.play("select");
-    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f", x, y)) { startBoss100F(MAX_HP); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(surveyUrl(), "_blank"); } return; }
+    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f", x, y)) { startBoss100F(MAX_HP); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(surveyUrl(), "_blank"); } else if (hitBtn("btn_ranking", x, y)) { RANKING.openBoard(); } return; }
     if (scene === "pause") { if (hitBtn("btn_resume", x, y)) scene = prevScene; else if (hitBtn("btn_retry_pause", x, y)) { if (prevScene === "boss_100f") { if (b100FromGame) { resetGame(); scene = "game"; } else startBoss100F(MAX_HP); return; } resetGame(); if (prevScene === "tutorial") { tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else scene = "game"; } else if (hitBtn("btn_home_pause", x, y)) scene = "title"; else if (hitBtn("btn_quit_pause", x, y)) { quitGame(); } return; }
     if (scene === "gameover" && FX.gameOverActive()) { FX.skipGameOver(); return; }   // [演出] 演出中のクリックは、演出を飛ばすだけ
     if (scene === "gameover") { if (hitBtn("btn_retry_go", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_load_go", x, y)) { loadCheckpoint(); runStats.continues += 1; /* [本家99] コンティニュー回数 */ } else if (hitBtn("btn_home_go", x, y)) scene = "title"; else if (hitBtn("btn_quit_go", x, y)) { quitGame(); } else if (hitBtn("btn_survey_go", x, y)) { window.open(surveyUrl(), "_blank"); } return; }

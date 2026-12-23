@@ -6,6 +6,7 @@ let b100FromGame = false; // 通常プレイの100F到達から入った戦闘�
 function startBoss100F(playerHp) {
   b100FromGame = false;
   resetGame();
+  runStats.rankOk = false;   // [Web版] タイトルからの100F挑戦はランキングの対象外
   battle100f.start(playerHp);
   FX100.attach(battle100f);   // [本家88] 演出のつなぎ
   captureScreen("intro");   // [本家104]
@@ -103,6 +104,7 @@ function startEnding100() {
   battle100f.stop();   // ここでCPUの思考を止める
   FX.reset();
   ending100 = new Ending100F({ screen: [SCREEN_WIDTH, SCREEN_HEIGHT], boards, stats });
+  rankAsk = { nameAsked: false, submitAsked: false, waiting: false, name: null };
   // エンドロールの長さは credits の曲に合わせる(曲の長さは読み込みに時間がかかるので、今のうちに調べておく)
   creditsSeconds = CREDITS.CREDITS_SECONDS;
   if (!creditsSeconds) SOUND.bgmLength("credits", (sec) => { if (sec) creditsSeconds = sec; });
@@ -111,9 +113,28 @@ function startEnding100() {
   scene = "ending_100f";
 }
 
+// [Web版] ランキング: 認証の前に名前を入力 → エンドレス解禁の後に「刻みますか?」(1Fから普通に遊んだときだけ)
+let rankAsk = { nameAsked: false, submitAsked: false, waiting: false, name: null };
+const RANK_ASK_AFTER_UNLOCK = 50;   // 解禁の表示が出てから、確認を出すまで(フレーム)
+function rankEligible() { return typeof RANKING !== "undefined" && b100FromGame && !endingDebug && runStats.rankOk; }
+
 function updateEnding100() {
   if (!ending100) { scene = "title"; return; }
   FX.update({});   // 揺れ・砂ぼこり
+  if (rankAsk.waiting) { ending100.done = false; return; }   // 入力・確認の間は止めて待つ
+  if (rankEligible()) {
+    if (!rankAsk.nameAsked && ending100.phase === 7 && ending100.t >= Ending100F.AUTH_AT - 1) {
+      rankAsk.nameAsked = true; rankAsk.waiting = true;
+      ending100.keys.clear();
+      RANKING.askName((name) => { rankAsk.name = name; rankAsk.waiting = false; });
+      return;
+    }
+    if (rankAsk.name && !rankAsk.submitAsked && ending100.phase === 9 && ending100.t >= Ending100F.UNLOCK_AT + RANK_ASK_AFTER_UNLOCK) {
+      rankAsk.submitAsked = true; rankAsk.waiting = true;
+      RANKING.askSubmit({ name: rankAsk.name, time: endingRecord.time, score: endingRecord.score }, () => { rankAsk.waiting = false; ending100.done = false; });
+      return;
+    }
+  }
   ending100.update();
   if (ending100.phase === 9 && !saveState.endless_unlocked && !endingDebug) { saveState.endless_unlocked = true; saveWrite(saveState); }   // エンドレス解禁
   if (ending100.done) {

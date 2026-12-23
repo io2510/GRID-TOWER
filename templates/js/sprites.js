@@ -60,7 +60,7 @@
   const STATES = ["idle", "run1", "run2", "run3", "air", "crouch", "rise", "fall"];
   const RUN_ORDER = ["run1", "run2", "run3", "run2"];
   const RUN_FRAMES_PER_STEP = 5, MOVE_EPS = 0.5, WARP_DIST = 40;
-  const AIR_CONFIRM_FRAMES = 2, AIR_DY = 1.0;
+  const AIR_CONFIRM_FRAMES = 4, AIR_DY = 1.0, AIR_GROUND_DY = 2.0;   // [Web版] 段差を1px持ち上げたコマも接地のまま見せる   // [Web版] 2→4: 70Fのシーソーやブロックの上で、接地が3コマに1回切れて絵がブルブルしないように
   const FLIP_STEPS = 5, FLIP_FRAMES_PER_STEP = 3;   // [本家105] 60Fでくるっと裏返る
   const P = ATLAS.player || {};
 
@@ -69,7 +69,7 @@
 
   function pickState(a, pl, moving, dy, upside) {
     a.airT = pl.isGrounded ? 0 : a.airT + 1;
-    let onGround = pl.isGrounded || (a.airT < AIR_CONFIRM_FRAMES && Math.abs(dy) < AIR_DY);
+    let onGround = pl.isGrounded || (a.airT < AIR_CONFIRM_FRAMES && Math.abs(dy) < AIR_GROUND_DY);
     if (upside) { onGround = Math.abs(dy) < AIR_DY; dy = -dy; }
     if (onGround) {
       if (pl.isCrouching) return "crouch";

@@ -887,5 +887,6 @@
       this.drawClear();
     }
   }
+  Ending100F.AUTH_AT = AUTH_AT; Ending100F.UNLOCK_AT = UNLOCK_AT;   // [Web版] ランキングの名前入力・登録の確認を出すタイミング
   window.Ending100F = Ending100F;
 })();

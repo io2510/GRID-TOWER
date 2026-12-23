@@ -317,7 +317,8 @@
   }
   function nextData() {
     if (scene === "boss_100f") return battle100f && battle100f.player ? battle100f.player.nextData : null;
-    if (["boss_20f", "boss_40f", "boss_70f", "boss_80f", "ending_100f"].includes(scene)) return null;   // PC版と同じく、この階は形を出さない
+    if (["boss_20f", "boss_40f", "boss_80f", "ending_100f"].includes(scene)) return null;   // PC版と同じく、この階は形を出さない
+    if (scene === "boss_70f") return bossSys.boss70.nextBlockData;
     return state.nextBlockData;
   }
   function drawRightInfo() {

@@ -459,6 +459,9 @@ function getAttrIconImage(attrId) {
   }
   _attrIconCache[attrId] = img; return img;
 }
+// [Web版] 属性ブロックの絵を前もって全部読み込む(初めて出るとき一瞬丸になるのを防ぐ)。90Fの突入時に呼ぶ
+function preloadAttrIcons() { for (const id of Object.keys(ATTRIBUTES)) getAttrIconImage(id); }
+if (typeof window !== "undefined") window.addEventListener("load", () => { try { preloadAttrIcons(); } catch (e) {} });   // ページを開いたときにも読んでおく(小さい絵10枚)
 function _iconReady(im) { return im && im.complete && im.naturalWidth > 0; }
 
 // アイコンを描画サイズに合わせて段階的に縮小したキャッシュ(元画像が大きいと、直接縮小するとギザギザ・荒れの原因になる)。
@@ -483,7 +486,9 @@ function _getScaledIcon(icon, drawSize) {
 function _drawIcon(ctx, icon, cx, cy, size) {
   const im = _getScaledIcon(icon, size);
   const prev = ctx.imageSmoothingEnabled, prevQ = ctx.imageSmoothingQuality;
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  // [Web版] アイコンは16pxのドット絵なので、拡大するときはぼかさない(本家と同じくくっきり)
+  const enlarge = Math.max(icon.naturalWidth, icon.naturalHeight) < size;
+  ctx.imageSmoothingEnabled = !enlarge; ctx.imageSmoothingQuality = "high";
   // 縦横比は元画像のまま、size×size の枠に収まるように描く(中心は cx, cy)
   const ar = icon.naturalWidth / icon.naturalHeight;
   const dw = ar >= 1 ? size : size * ar, dh = ar >= 1 ? size / ar : size;

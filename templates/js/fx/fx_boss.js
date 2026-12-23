@@ -313,7 +313,9 @@
   FX.pollReturnFinished = function () { const d = returnFinished; returnFinished = false; return d; };
   // 盤面の描画への指示: null = いつもどおり / "hide" = 全部隠す / Set("gx,gy") = その中だけ見せる(組み直し中)
   // [本家104] ボス突入: 闇が閉じきるまでは、突入前の画面をそのまま残す(ボスの画面は、真っ暗になってから描き始める)
-  FX.seqKind = function () { return seq ? seq.kind : null; };   // [Web版] スマホモード: カットイン中は画面全体で見せる
+  FX.seqKind = function () { return seq ? seq.kind : null; };
+  // [Web版] スマホモード: カットインの、画面が真っ暗になっている間だけ true(閉じる・開くところは盤面を見せたまま)
+  FX.introDark = function () { return seq !== null && seq.kind === "intro" && seq.age >= INTRO_CLOSE && seq.age < INTRO_CLOSE + INTRO_DARK_HOLD + seq.cutin; };   // [Web版] スマホモード: カットイン中は画面全体で見せる
   FX.introHoldPrevious = function () { return seq !== null && seq.kind === "intro" && seq.age < INTRO_CLOSE; };
   FX.boardMode = function () {
     const sq = seq;
