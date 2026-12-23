@@ -140,7 +140,7 @@ class BossManager {
       this.boss50Cleared = false;
     } else if (floor === 60) {
       this.boss60Flow = "down";
-      this.boss60Transition = false;
+      this.boss60Transition = false; this.boss60RespawnFb = false;
       this.boss60TransitionTimer = 0;
       this.boss60LinesTotal = 0;
       this.boss60PhaseCount = 0;
@@ -149,6 +149,7 @@ class BossManager {
     } else if (floor === 90) {
       this.attrMap = makeEmptyAttrMap(MAP_WIDTH, MAP_HEIGHT);
       this.nextBlockAttribute = null; this.recentAttrIds = []; this.ironContactTimers = new Map(); this.sandSink = new Map();
+      if (typeof preloadAttrIcons === "function") preloadAttrIcons();   // [Web版] 属性の絵をカットインの間に全部読み込む
       const b = this.boss90;
       b.recentGoalIds = [];
       b.currentGoal = CLEAR_GOALS[Math.floor(Math.random() * CLEAR_GOALS.length)];
@@ -172,7 +173,7 @@ class BossManager {
     } else if (floor === 70) {
       this.boss70.recentIds = []; this.boss70.rareCountdown = Math.floor(Math.random() * 5) + 28;   // [本家107] メインステージと同じ抽選
       this.initBoss70Physics();
-      this.boss70.phase = 1;
+      this.boss70.phase = 1; this.boss70.repopFalling = false;
       this.boss70.winTimer = BOSS70_WIN_TIMER_MAX;
       this.boss70.spawnSide = "left";
       this.boss70.spawnDelayTimer = 0;
@@ -250,6 +251,7 @@ class BossManager {
     this.boss60Transition = true;
     this.boss60TransitionTimer = BOSS60_TRANSITION_FRAMES;
     this.boss60Flow = (this.boss60Flow === "down") ? "up" : "down";
+    this.boss60RespawnFb = true;   // [Web版] 切り替え後、落ちてくるブロックを新しい向きの出口から出し直す(main.js)
   }
 
   updateBoss60Transition(state, player) {

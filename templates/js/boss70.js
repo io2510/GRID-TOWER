@@ -447,8 +447,11 @@ Object.assign(BossManager.prototype, {
     const targetY = (b.phase === 1) ? GAME_TOP + 7 * GRID_SIZE : GAME_TOP + 5 * GRID_SIZE;
     const playerTop = player.y - pHalfH;
 
+    // [Web版] ダメージで上から出直した後は、どこかに着地するまでライン判定をしない(降ってくる途中でボスにダメージが入らない)
+    if (b.repopFalling && player.isGrounded) b.repopFalling = false;
     // 累積式キープ判定(目標ラインより上にいる間は減り、下回ると少しずつ回復する)
-    if (playerTop <= targetY) {
+    if (b.repopFalling) { /* 判定しない */ }
+    else if (playerTop <= targetY) {
       b.winTimer -= 1;
       if (b.winTimer <= 0) {
         if (b.phase === 1) {

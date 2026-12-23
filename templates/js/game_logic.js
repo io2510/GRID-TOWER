@@ -103,7 +103,7 @@ let scene = "title";
 // [本家99] エンドロールに出すプレイの記録(数えるだけ。ゲームの動きには使わない)。
 // 新しくゲームを始めたとき(resetGame)だけ0に戻す(ロードで再開しても、そのプレイの続きとして数え続ける)。
 // チュートリアルとポーズ中は数えない。time は秒(ゲームのステップ数 ÷ GAME_FPS = 実際の時間)。
-function newRunStats() { return { time: 0, hits: 0, lines: 0, blocks: 0, maxCombo: 0, jumps: 0, continues: 0, bossTimes: {}, bossEnter: null, b100Sec: 0 }; }
+function newRunStats() { return { time: 0, hits: 0, lines: 0, blocks: 0, maxCombo: 0, jumps: 0, continues: 0, bossTimes: {}, bossEnter: null, b100Sec: 0, rankOk: true /* [Web版] 1Fから普通に始めたプレイだけランキングに登録できる */ }; }
 let runStats = newRunStats();
 let prevScene = "game";
 let _btnRects = {};
@@ -580,6 +580,7 @@ function applyPlayerDamage(p) {
   else if (scene === "boss_80f") teleportPlayerBoss80(p);
   else if (scene === "boss_20f" || scene === "boss_40f") teleportPlayerBoss20(p);
   else teleportPlayer(p);
+  if (scene === "boss_70f") bossSys.boss70.repopFalling = true;   // [Web版] 70F: 上から降ってくる間は、緑のラインより上でもボスにダメージを入れない
 }
 
 // ============================================================
@@ -691,6 +692,33 @@ function checkCrush(state, fb, p) {
     }
     if (above) { applyPlayerDamage(p); break; }
   }
+}
+
+// [Web版] 空中の自機に、落ちてくるブロックが重なったら(下からジャンプでぶつかったときなど)、すり抜けずに下へ押し出す。
+// 押し出す先が床やブロックでふさがっているとき(しっかり挟まれたとき)だけダメージ。地面に立っているときは今まで通り checkCrush が判定する
+function pushPlayerByFallingBlock(state, fb, p) {
+  if (p.isGrounded || p.onWind) return;
+  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_70f" || scene === "boss_80f") return;
+  if (bossSys.isBoss60UpwardActive() || (scene === "boss_60f" && bossSys.isBoss60Transition())) return;
+  if (isPassableAttr(fb.attribute)) return;
+  const halfH = p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
+  const lx = Math.floor((p.x - (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE), rx = Math.floor((p.x + (P_HALF_W - 2) - GAME_LEFT) / GRID_SIZE);
+  const topGy = Math.floor((p.y - (halfH - 1) - GAME_TOP) / GRID_SIZE), botGy = Math.floor((p.y + (halfH - 1) - GAME_TOP) / GRID_SIZE);
+  let lowest = -1;
+  for (const [cx, cy] of fb.getCells()) {
+    if (cx >= lx && cx <= rx && cy >= topGy && cy <= botGy) lowest = Math.max(lowest, cy);
+  }
+  if (lowest < 0) return;
+  const newY = (lowest + 1) * GRID_SIZE + GAME_TOP + halfH;
+  const newBot = Math.floor((newY + (halfH - 1) - GAME_TOP) / GRID_SIZE);
+  let blocked = newY + halfH > GAME_BOTTOM;
+  for (let gy = lowest + 1; gy <= newBot && !blocked; gy++) for (const cx of [lx, rx]) {
+    if (cx < 0 || cx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT) continue;
+    const v = state.blockMap[gy][cx];
+    if (v >= 1 && v !== 9999 && v !== SPIKE_ID && !isPassableAttr(state.attrMap[gy][cx])) { blocked = true; break; }
+  }
+  if (blocked) { if (p.invincible === 0) applyPlayerDamage(p); return; }   // 下がふさがっていて挟まれた
+  p.y = newY; if (p.vy < 0) p.vy = 0;
 }
 
 function checkCrushHarddrop(state, p) {
