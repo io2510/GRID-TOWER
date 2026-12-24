@@ -81,13 +81,29 @@
     if (ac) {
       const files = new Set(Object.values(SE).map(v => v[0]));
       for (const f of files) {
-        fetch(SE_DIR + f + ".mp3").then(r => (r.ok ? r.arrayBuffer() : Promise.reject())).then(b => ac.decodeAudioData(b))
+        // [Web版] ロード画面で先に読んでおいた中身があれば、それを使う(無ければここで読む)
+        const raw = rawSe.has(f) ? Promise.resolve(rawSe.get(f)) : fetch(SE_DIR + f + ".mp3").then(r => (r.ok ? r.arrayBuffer() : Promise.reject()));
+        raw.then(b => { if (!b) return Promise.reject(); return ac.decodeAudioData(b.slice(0)); })
           .then(buf => buffers.set(f, buf)).catch(() => { /* ファイルが無い音は鳴らさない */ });
       }
     }
     if (bgmName) { const n = bgmName; bgmName = undefined; S.setBgm(n); }   // 待っていた曲を流し始める
   };
   for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, () => S.unlock(), { capture: true });
+
+  // [Web版] ロード画面(loading.js)で使う: 効果音の中身と、よく使う曲を先に読んでおく。読み終わるたびに onEach() を呼ぶ
+  const rawSe = new Map();
+  const PRELOAD_BGM = ["title", "stage", "boss"];
+  S.preloadList = function () {
+    const jobs = [];
+    for (const f of new Set(Object.values(SE).map(v => v[0]))) {
+      jobs.push(() => fetch(SE_DIR + f + ".mp3").then(r => (r.ok ? r.arrayBuffer() : null)).then(b => { rawSe.set(f, b); }).catch(() => { rawSe.set(f, null); }));
+    }
+    for (const n of PRELOAD_BGM) {
+      jobs.push(() => fetch(BGM_DIR + n + ".mp3").then(r => { if (r.ok) { bgmSrcCache.set(n, BGM_DIR + n + ".mp3"); return r.arrayBuffer(); } }).catch(() => {}));   // 中身を読んでブラウザに覚えさせる
+    }
+    return jobs;
+  };
 
   S.LEVEL_MAX = LEVEL_MAX;
   S.level = (kind) => levels[kind];
