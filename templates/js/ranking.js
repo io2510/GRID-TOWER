@@ -31,6 +31,9 @@ const RANKING_NAME_MAX = 10;
   .rkRow.head{position:sticky;top:0;background:#1a1a30;color:#8890c0;font-size:14px;}
   .rkRow .r{color:#ffcc33;} .rkRow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} .rkRow .v{text-align:right;}
   .rkRow.top1 .r{color:#ffdd00;} .rkMsg{padding:30px;color:#aab;font-size:16px;}
+  .rkWrap{display:flex;gap:16px;align-items:stretch;justify-content:center;flex-wrap:wrap;max-width:96vw;}
+  .rkNote{width:min(240px,94vw);box-sizing:border-box;background:#111122;border:2px solid #ffcc33;border-radius:8px;padding:18px 16px;color:#ffeeaa;font-size:16px;line-height:1.7;text-align:left;align-self:center;}
+  .rkNote b{display:block;color:#ffcc33;font-size:18px;margin-bottom:8px;}
   `;
   document.head.appendChild(css);
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || document.body).appendChild(e); return e; };
@@ -126,7 +129,13 @@ const RANKING_NAME_MAX = 10;
     };
     tTime.addEventListener("click", () => { tab = "time"; tTime.classList.add("on"); tScore.classList.remove("on"); render(); });
     tScore.addEventListener("click", () => { tab = "score"; tScore.classList.add("on"); tTime.classList.remove("on"); render(); });
-    show(box); render();
+    // 右の別枠: 載せる条件
+    const wrap = document.createElement("div"); wrap.className = "rkWrap";
+    wrap.appendChild(box);
+    const note = el("div", "rkNote", wrap);
+    el("b", null, note, "ランキングについて");
+    el("div", null, note, "通常モードで1Fから100Fまでクリアすると、ランキングに記録を掲載することが出来ます。");
+    show(wrap); render();
     if (RANKING_URL) fetch(RANKING_URL + "?action=list").then(r => r.json()).then(j => { data = j && j.ok ? j : false; render(); }).catch(() => { data = false; render(); });
   }
 

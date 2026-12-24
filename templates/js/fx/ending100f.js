@@ -662,7 +662,7 @@
       if (ch && ch.landed && this.t - ch.landT >= CLEAR_AFTER_LAND) this.enterClear();
     }
     enterClear() { this.go(9); FX.cue("game_clear"); this.unlockSaved = true; this.flash = 8; }
-    update9() { if (this.t === UNLOCK_AT) FX.cue("unlock"); }
+    update9() { if (this.t === UNLOCK_AT && !this.noUnlock) FX.cue("unlock"); }   // [Web版] noUnlock: タイトルからの挑戦・裏コマンドは解禁の表示を出さない
     // Enter: 途中を飛ばして、場面9の画面(再構築の後)にする
     skipToClear() {
       if (this.phase === 9) return;
@@ -854,7 +854,7 @@
         TK.text(cx - 40, y, { text: lines[j][0], fill: "#aaaacc", font: STATS_FONT, anchor: "e" });
         TK.text(cx + 40, y, { text: lines[j][1], fill: "#ffffff", font: STATS_FONT, anchor: "w" });
       }
-      if (t >= UNLOCK_AT) {
+      if (t >= UNLOCK_AT && !this.noUnlock) {
         const k = easeOut((t - UNLOCK_AT) / 12), w = 720 * k, h = 130 * k, y = 690;
         TK.rect(cx - w / 2, y - h / 2, cx + w / 2, y + h / 2, { fill: "#1a1030", outline: "#cc66ff", width: 3 });
         if (k >= 1) {

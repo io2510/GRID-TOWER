@@ -34,7 +34,7 @@ function enterBoss100FFromGame() {
 function updateBoss100F() {
   const [r, playerHit] = FX100.step();   // [本家94] 対戦を進める・演出を出す
   if (debugEndingWait !== null) {   // [本家106] 裏コマンド: 少し盤面を出してから「勝った」ことにする
-    if (--debugEndingWait <= 0) { debugEndingWait = null; startEnding100(); endingDebug = true; }
+    if (--debugEndingWait <= 0) { debugEndingWait = null; startEnding100(); endingDebug = true; ending100.noUnlock = true; }
     return;
   }
   if (b100FromGame) {   // [本家92][本家99] 記録(数えるだけ)
@@ -42,7 +42,14 @@ function updateBoss100F() {
     if (battle100f.matchStarted && battle100f.result === null && !FX.isFrozen()) runStats.b100Sec += GAME_STEP_MS / 1000;
   }
   // [本家92] 通常プレイから入った試合でCPUを倒した瞬間に、対戦の処理(CPUの思考)を止めてエンディングへ
-  if (b100FromGame && battle100f.result === "victory") { if (window.MOBILE && MOBILE.victoryHold()) return; /* [Web版] スマホモード: スローとスクロールを見せてから */ startEnding100(); return; }
+  if (battle100f.result === "victory") {
+    if (window.MOBILE && MOBILE.victoryHold()) return;   // [Web版] スマホモード: スローとスクロールを見せてから
+    const fromTitle = !b100FromGame;
+    startEnding100();
+    // [Web版] タイトルからの100F挑戦で勝っても、エンディングとエンドロールは見られる(エンドレス解禁・ランキングは無し)
+    if (fromTitle) { endingDebug = true; ending100.noUnlock = true; }
+    return;
+  }
   if (r === "victory" || r === "defeat") {
     b100Result = r;
     const goCells = (b100FromGame && r === "defeat") ? FX100.captureCells() : null;   // 片付ける前に写し取る
