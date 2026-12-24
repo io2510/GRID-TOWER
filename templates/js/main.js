@@ -205,6 +205,7 @@ function renderScene(alpha) {
 function gameStep() {
   savePrevPositions();   // 補間用: このステップの前の位置
   gameStepInner();
+  if (scene === "gameover" && lastLiveScene === "tutorial") tutRestartAfterDeath();   // [Web版] ゲームオーバーの画面を1コマも出さない
   // [本家101][本家105] 自機の絵の向き・走りのコマ(60Fで水流が上向きの間は上下反転)。[本家102] ボスの待機モーション
   if (FX_PLAYABLE_SCENES.includes(scene)) {
     PSPRITE.step(player, scene === "boss_60f" && bossSys.isBoss60UpwardActive() && !bossSys.isBoss60Transition());
@@ -236,8 +237,21 @@ let _lastLockSerial = 0;
 // [本家95] このステップに貯まった音の合図を鳴らす
 function playCues(cues) { SOUND.playAll(cues); }
 
+// [Web版] チュートリアルで力尽きた(または積み上がった)ら、ゲームオーバーにせず、体力を戻して今のステップからやり直す
+let lastLiveScene = null;
+function tutRestartAfterDeath() {
+  const idx = tutState.stepIdx, bi = tutState.blockIndex;
+  resetGame();
+  tutState.stepIdx = idx; tutState.blockIndex = bi;
+  tutSetupStep(tutState, state, player, fb, beam);
+  _gameOnCanvas = false; deathPending = false;
+  scene = "tutorial"; lastLiveScene = "tutorial";
+}
+
 function gameStepInner() {
   globalFrameCount++; // 【50F追加】渦巻きの回転用インクリメントカウンタ
+  if (scene === "tutorial" || scene === "game" || scene.startsWith("boss_")) lastLiveScene = scene;
+  if (scene === "gameover" && lastLiveScene === "tutorial") tutRestartAfterDeath();
   // [本家92] プレイ時間(チュートリアル・ポーズ・エンディングは数えない)。1ステップ = 1/GAME_FPS 秒
   if (scene === "boss_100f" || (FX_PLAYABLE_SCENES.includes(scene) && scene !== "tutorial")) runStats.time += GAME_STEP_MS / 1000;
 

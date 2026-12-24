@@ -446,6 +446,18 @@ function findUnsupportedBlocksAbove(state, cells, excludeId = null) {
   return foundIds;
 }
 
+// [Web版] 自機の体が入っているマス。押したブロックや、行が消えて落ちるブロックは、自機の頭の上で止まる
+//   (下に1マスすき間があるブロックを押したとき、すき間にいる自機に落ちてきて「体が埋まった」判定でダメージにならないように)
+function playerBodyCells(p) {
+  const set = new Set();
+  if (!p || p.hp <= 0) return set;
+  const halfH = p.isCrouching ? CROUCH_P_HALF_H : P_HALF_H;
+  const lx = Math.floor((p.x - (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE), rx = Math.floor((p.x + (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE);
+  const ty = Math.floor((p.y - (halfH - 1) - GAME_TOP) / GRID_SIZE), by = Math.floor((p.y + (halfH - 1) - GAME_TOP) / GRID_SIZE);
+  for (let cy = ty; cy <= by; cy++) for (let cx = lx; cx <= rx; cx++) set.add(`${cx},${cy}`);
+  return set;
+}
+
 function applyGravityPushOnly(state, fb) {
   if (scene === "boss_60f" && bossSys.isBoss60Transition()) return;
 
@@ -468,8 +480,15 @@ function applyGravityPushOnly(state, fb) {
   let existingIds = new Set(); state.pushedBlockIds.forEach(id => { if (blockCache[id]) existingIds.add(id); });
   state.pushedBlockIds = existingIds; if (state.pushedBlockIds.size === 0) return;
 
+  const bodyCells = playerBodyCells(player);
+  for (const c of bodyCells) fbCells.add(c);
   let settledIds = tryDropBlocksByOne(state, state.pushedBlockIds, blockCache, fbCells);
   let movedIds = new Set(Array.from(state.pushedBlockIds).filter(id => !settledIds.has(id)));
+  // 自機の頭で止まっているだけのブロックは、まだ落ちる途中のまま(自機がどいたら続きを落ちる)
+  for (const id of Array.from(settledIds)) {
+    const cells = state.getBlockCache()[id] || [];
+    if (cells.some(([cx, cy]) => bodyCells.has(`${cx},${cy + 1}`))) settledIds.delete(id);
+  }
 
   if (bossSys.isBoss60Context()) bossSys.correctPlayerAfterDrop(state, player);
 
@@ -498,7 +517,7 @@ function applyGravityToBlocks(state) {
   state.gravityTimer = 0;
 
   const blockCache = state.getBlockCache();
-  let settledIds = tryDropBlocksByOne(state, Object.keys(blockCache).map(Number), blockCache);
+  let settledIds = tryDropBlocksByOne(state, Object.keys(blockCache).map(Number), blockCache, playerBodyCells(player));   // [Web版] 自機の頭の上では止まる
 
   if (bossSys.isBoss60Context()) bossSys.correctPlayerAfterDrop(state, player);
   if (settledIds.size > 0) checkLineClear(state, true);
@@ -692,6 +711,16 @@ function checkCrush(state, fb, p) {
     }
     if (above) { applyPlayerDamage(p); break; }
   }
+}
+
+// [Web版] 横に動いた先(nextGx 列)の upperY〜lowerY に、落ちてくるブロックがあるか(いまの位置ですでに重なっている列は数えない)
+function fallingBlockBlocksSide(fb, p, upperY, lowerY, nextGx, dir) {
+  if (scene === "boss_20f" || scene === "boss_40f" || scene === "boss_80f" || FX.hideBoard()) return false;
+  if (!fb || !fb.shape || isPassableAttr(fb.attribute)) return false;
+  const curGx = Math.floor((p.x + dir * (P_HALF_W - 1) - GAME_LEFT) / GRID_SIZE);
+  if (nextGx === curGx) return false;
+  for (const [cx, cy] of fb.getCells()) if (cx === nextGx && cy >= upperY && cy <= lowerY) return true;
+  return false;
 }
 
 // [Web版] 空中の自機に、落ちてくるブロックが重なったら(下からジャンプでぶつかったときなど)、すり抜けずに下へ押し出す。
@@ -1051,6 +1080,8 @@ function updatePlayer(state, fb, player) {
   if (scene === "boss_70f") {
     [player.x, player.y] = bossSys.resolveBoss70Horizontal(player.x, player.x + player.vx, player.y, P_HALF_W, curPHalfH);
   } else {
+    // [Web版] 落ちてくるブロックも横の壁にする(下に1マスすき間があるブロックの下へ入り込み、そのまま押しつぶされないように)
+    if (player.vx !== 0 && fallingBlockBlocksSide(fb, player, upperY, lowerY, player.vx < 0 ? nextLx : nextRx, player.vx < 0 ? -1 : 1)) { player.vx = 0; player.horizontalVelocity = 0; }
     for (const gridY of [upperY, lowerY]) {
       if (gridY < 0 || gridY >= MAP_HEIGHT) continue;
       if (player.vx < 0 && nextLx >= 0 && nextLx < MAP_WIDTH && state.blockMap[gridY][nextLx] >= 1 && state.blockMap[gridY][nextLx] !== 9999 && state.blockMap[gridY][nextLx] !== SPIKE_ID && !isPassableAttr(state.attrMap[gridY][nextLx])) {
