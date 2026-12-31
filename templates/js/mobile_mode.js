@@ -310,10 +310,36 @@
     mctx.fillStyle = "#33334a"; mctx.fillRect(x0, gy, w, 7);
     mctx.fillStyle = "#ee3344"; mctx.fillRect(x0, gy, w * Math.max(0, Math.min(1, g[0])), 7);
     if (g[1]) text(g[1], x0 + 2, gy + 7 + sf * 0.8, g[2] || "#ffffff", sf);
-    if (scene === "boss_90f") {   // 90F: 今のミッション(反応させる属性)の絵は大事なので、PCの左の欄から切り出して小さく出す
-      const top = gy + 7 + sf * 0.4, h = L.leftPadTop - top - 4;
-      if (h > 20) mctx.drawImage(canvas, 60, GAME_TOP + 250, GAME_LEFT - 120, 150, x0, top, w, Math.min(h, w * 150 / (GAME_LEFT - 120)));
+    if (scene === "boss_90f") drawMission90(x0, gy + 7 + sf * 0.4 + (g[1] ? sf : 0), w, L.leftPadTop - 4);   // 90F: 今のミッションをスマホ用に描き直す(絵がつぶれないように)
+  }
+  // 90F のミッション: 左に説明(折り返し)、右に属性の絵(縦横の比はそのまま、欄の高さいっぱい)
+  function drawMission90(x0, top, w, bottom) {
+    const b = bossSys.boss90, goal = b.currentGoal;
+    if (!goal) return;
+    const h = bottom - top;
+    if (h < 24) return;
+    const icon = (x, y, id, size) => drawBlockAttributeOverlay(mctx, x, y, id, size / 0.7, 1);   // 0.7 = セルに対する絵の大きさ(attribute_data.js)
+    const right = x0 + w, cy = top + h / 2;
+    let lines, iconsW;
+    if (goal.type === "reaction") {
+      const [a, bb] = goal.attrs, size = Math.min(h * 0.95, w * 0.24), xw = size * 0.45;
+      iconsW = size * 2 + xw;
+      icon(right - size / 2, cy, bb, size);
+      text("×", right - size - xw / 2, cy, "#ffffff", Math.round(size * 0.45), "center");
+      icon(right - size - xw - size / 2, cy, a, size);
+      lines = [`${getAttrDef(a).name} × ${getAttrDef(bb).name}`, "を反応させる"];
+    } else {
+      const size = Math.min(h * 0.95, w * 0.3);
+      iconsW = size;
+      icon(right - size / 2, cy, goal.attr, size);
+      lines = [`${getAttrDef(goal.attr).name}ブロック`, "の上に乗る"];
     }
+    const tw = w - iconsW - 8;
+    let px = Math.max(10, Math.min(16, Math.round(h / 3)));
+    mctx.font = FONT(px, false);
+    while (px > 9 && Math.max(...lines.map(l => mctx.measureText(l).width)) > tw) { px -= 1; mctx.font = FONT(px, false); }
+    lines.forEach((l, i) => text(l, x0 + 2, cy + (i - (lines.length - 1) / 2) * px * 1.3, "#dddddd", px, "left", false));
+    if (b.goalClearFlash > 0) text("CLEAR!", x0 + tw / 2, cy, "#66ff66", Math.round(px * 1.5), "center");
   }
   function nextData() {
     if (scene === "boss_100f") return battle100f && battle100f.player ? battle100f.player.nextData : null;
@@ -328,6 +354,7 @@
     mctx.strokeStyle = "#555577"; mctx.lineWidth = 1; mctx.strokeRect(x + 0.5, y + 0.5, nw - 1, bh - 1);
     text("NEXT", x + nw / 2, y + 8, "#8888aa", 10, "center");
     const nd = nextData();
+    const nextAttr = (scene === "boss_70f" || scene === "boss_100f") ? null : (getAttrDef(state.nextBlockAttribute) ? state.nextBlockAttribute : null);
     if (nd && nd.shape) {
       const xs = nd.shape.map(c => c[0]), ys = nd.shape.map(c => c[1]);
       const cw = Math.max(...xs) - Math.min(...xs) + 1, ch = Math.max(...ys) - Math.min(...ys) + 1;
@@ -335,8 +362,10 @@
       const ox = x + nw / 2 - cw * cs / 2, oy = y + 14 + (bh - 16) / 2 - ch * cs / 2;
       for (const [dx, dy] of nd.shape) {
         const px = ox + (dx - Math.min(...xs)) * cs, py = oy + (dy - Math.min(...ys)) * cs;
-        mctx.fillStyle = nd.color; mctx.fillRect(px, py, cs, cs);
-        mctx.strokeStyle = nd.outline || "#ffffff"; mctx.strokeRect(px + 0.5, py + 0.5, cs - 1, cs - 1);
+        const vis = nextAttr ? getBlockVisual(nextAttr) : null;   // 属性ブロックは盤面と同じ色
+        mctx.fillStyle = vis ? vis.fill : nd.color; mctx.fillRect(px, py, cs, cs);
+        mctx.strokeStyle = vis ? vis.outline : (nd.outline || "#ffffff"); mctx.strokeRect(px + 0.5, py + 0.5, cs - 1, cs - 1);
+        if (nextAttr) drawBlockAttributeOverlay(mctx, px + cs / 2, py + cs / 2, nextAttr, cs);   // 90F・91F以降: 属性の絵(盤面と同じく各マスに)
       }
     }
     // 持っているコンボブロック
