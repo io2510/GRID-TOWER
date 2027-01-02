@@ -51,7 +51,14 @@ function resolveFallInterval(floor, isFast) {
   return bossSys.getAdjustedFallInterval(base);
 }
 
+// [Web版] 難易度調整: ストーリー(1F〜100F、ボス戦も)は1Fの落下速度のまま。
+//   階が上がるほど速くなる表は、エンドレスモード用に残す(endlessRun が true のときだけ使う。100F以上は最速のまま)。
+let endlessRun = false;
 function getFallInterval(floor) {
+  if (!endlessRun) return BLOCK_FALL_INTERVAL;
+  return getEndlessFallInterval(floor);
+}
+function getEndlessFallInterval(floor) {
   if (floor >= 90) return 6;
   if (floor >= 80) return 7;
   if (floor >= 70) return 8;

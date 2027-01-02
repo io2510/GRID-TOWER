@@ -29,16 +29,22 @@ function darken(color, factor) {
   return (_darkCache[key] = "#" + h(r) + h(g) + h(b));
 }
 
+// [Web版] 難易度調整: NORMAL(ストーリーの100F)では、CPUはブロックが出てからこのコマ数(1秒=34コマ)経つまで置かない。
+//   仮の値。プレイヤーの置く時間の記録がたまったら、その値に合わせる。
+const B100_NORMAL_CPU_MIN_FRAMES = 34;
+
 class Battle100F {
-  constructor() { this.active = false; this._reset(); }
+  constructor() { this.active = false; this.hard = false; this._reset(); }
   _reset() {
     this.player = null; this.cpu = null; this.client = null;
     this.countdownFrame = 0; this.matchStarted = false;
     this.result = null; this.resultTimer = 0;
   }
 
-  start(playerHp) {
+  // [Web版] hard = true で、CPUの置く速さの制限なし(HARD)。false(NORMAL)は B100_NORMAL_CPU_MIN_FRAMES
+  start(playerHp, hard) {
     if (this.active) this.stop();
+    this.hard = !!hard;
     PSPRITE.reset100();   // [本家104] 盤面の自機の絵の向きを最初に戻す
     const g = AI.GENOME_V8;
     const boardW = B.MAP_WIDTH * CELL_PX + NEXT_PANEL_GAP + NEXT_PANEL_W;
@@ -55,6 +61,7 @@ class Battle100F {
       originX: marginX + boardW + SIDE_GAP, originY: BOARD_TOP, name: "C", isCpu: true, cellPx: CELL_PX, pieceQueue: queue,
       nextPanelW: NEXT_PANEL_W, nextPanelGap: NEXT_PANEL_GAP,
       thinkClient: this.client, pieceWeights: AI.toPieceWeights(g), avatarWeights: AI.toAvatarWeights(g),
+      cpuMinPieceFrames: this.hard ? 0 : B100_NORMAL_CPU_MIN_FRAMES,
     });
     this.player.opponent = this.cpu; this.cpu.opponent = this.player;
     this.countdownFrame = 0; this.matchStarted = false; this.result = null; this.resultTimer = 0;

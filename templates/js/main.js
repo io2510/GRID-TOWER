@@ -488,7 +488,7 @@ function getKey(code) {
 // ---- 隠しコマンド: タイトル画面で階数(例: 80)を入力して Enter → その階から開始(ボス階ならボス戦へ直行) ----
 let titleCmd = "";
 function startFromFloor(n) {
-  if (n === 100) { startBoss100F(MAX_HP); return; }
+  if (n === 100) { startBoss100F(MAX_HP, false); return; }   // [Web版] ショートカットの100FはNORMAL
   resetGame();
   runStats.rankOk = false;   // [Web版] ショートカットで始めたプレイはランキングに登録できない
   // 開始階より下のボスは撃破済み扱い(でないと階層上限でボス階へ引き戻される)
@@ -695,7 +695,7 @@ canvas.addEventListener("mousedown", e => {
     // [本家95/96] ボタンの音(ポーズを閉じるボタンだけ「ピポッ」)
     if (hitBtn("btn_resume", x, y)) SOUND.play("pause_close");
     else if (Object.keys(_btnRects).some(t => hitBtn(t, x, y))) SOUND.play("select");
-    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f", x, y)) { startBoss100F(MAX_HP); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(surveyUrl(), "_blank"); } else if (hitBtn("btn_ranking", x, y)) { RANKING.openBoard(); } return; }
+    if (scene === "title") { if (hitBtn("btn_play", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_100f_hard", x, y)) { startBoss100F(MAX_HP, true); } else if (hitBtn("btn_endless", x, y)) { endlessToast = 120; /* [本家92] 中身はまだ */ } else if (hitBtn("btn_tutorial", x, y)) { resetGame(); tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else if (hitBtn("btn_quit", x, y)) { quitGame(); } else if (hitBtn("btn_survey_title", x, y)) { window.open(surveyUrl(), "_blank"); } else if (hitBtn("btn_ranking", x, y)) { RANKING.openBoard(); } return; }
     if (scene === "pause") { if (hitBtn("btn_resume", x, y)) scene = prevScene; else if (hitBtn("btn_retry_pause", x, y)) { if (prevScene === "boss_100f") { if (b100FromGame) { resetGame(); scene = "game"; } else startBoss100F(MAX_HP); return; } resetGame(); if (prevScene === "tutorial") { tutState.reset(); tutSetupStep(tutState, state, player, fb, beam); scene = "tutorial"; } else scene = "game"; } else if (hitBtn("btn_home_pause", x, y)) scene = "title"; else if (hitBtn("btn_quit_pause", x, y)) { quitGame(); } return; }
     if (scene === "gameover" && FX.gameOverActive()) { FX.skipGameOver(); return; }   // [演出] 演出中のクリックは、演出を飛ばすだけ
     if (scene === "gameover") { if (hitBtn("btn_retry_go", x, y)) { resetGame(); scene = "game"; } else if (hitBtn("btn_load_go", x, y)) { loadCheckpoint(); runStats.continues += 1; /* [本家99] コンティニュー回数 */ } else if (hitBtn("btn_home_go", x, y)) scene = "title"; else if (hitBtn("btn_quit_go", x, y)) { quitGame(); } else if (hitBtn("btn_survey_go", x, y)) { window.open(surveyUrl(), "_blank"); } return; }

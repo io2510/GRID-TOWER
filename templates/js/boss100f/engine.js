@@ -367,6 +367,8 @@ class TetrisBoard {
     this.cellPx = opts.cellPx;
     this.gravityInterval = opts.gravityInterval !== undefined ? opts.gravityInterval : FALL_INTERVAL_NORMAL_DEFAULT;
     this.cpuActionInterval = opts.cpuActionInterval !== undefined ? opts.cpuActionInterval : 6;
+    // [Web版] 難易度調整: CPUは、ブロックが出てからこのコマ数が経つまで置かない(0 = 制限なし。HARD)
+    this.cpuMinPieceFrames = opts.cpuMinPieceFrames || 0;
     this.nextPanelW = opts.nextPanelW || 180; this.nextPanelGap = opts.nextPanelGap || 30;
     this.nextCellSize = opts.nextCellSize || 32;
     this.thinkClient = opts.thinkClient || null;
@@ -383,6 +385,8 @@ class TetrisBoard {
     this.blockGravityTimer = 0;
 
     this.score = 0; this.linesClearedTotal = 0; this.piecesPlacedTotal = 0;
+    // [Web版] 記録: ブロックが出てから固定されるまでのコマ数(1個ごと)。数えるだけで、ゲームの処理には使わない
+    this.pieceAge = 0; this.pieceFrames = [];
     this.gameOver = false; this.deathCause = null;
     this.gravityTimer = 0;
     this.cur = null;
@@ -440,7 +444,7 @@ class TetrisBoard {
     let maxDx = 0; for (const p of shape) if (p[0] > maxDx) maxDx = p[0];
     const x = this.leftWall + Math.floor((this.width - maxDx) / 2);
     this.cur = { shape, shape_id: data.shape_id, color: data.color, outline: data.outline, x, y: 0 };
-    this.gravityTimer = 0;
+    this.gravityTimer = 0; this.pieceAge = 0;
     this.cpuActionQueue = [];
     this.cpuActionTimer = 0;
     this._cpuPlannedShape = null; this._cpuPlannedX = null;
@@ -641,6 +645,7 @@ class TetrisBoard {
 
   update() {
     if (this.gameOver || this.cur === null) return;
+    this.pieceAge += 1;   // [Web版] 記録・CPUの速さの制限用
 
     this._updateComboTimer();
     this._updateBeams();
@@ -664,7 +669,7 @@ class TetrisBoard {
       if (!this.cpuActionQueue.length) {
         const reactionReady = this._cpuReactionTimer >= MINIMUM_TOTAL_REACTION_FRAMES;
         const earlyReady = this._cpuReactionTimer >= EARLY_HARD_DROP_MIN_FRAMES && !this._cpuAvatarInDanger;
-        if (reactionReady || earlyReady) this.hardDrop();
+        if ((reactionReady || earlyReady) && this.pieceAge >= this.cpuMinPieceFrames) this.hardDrop();   // [Web版] NORMALは置く速さに上限
         return;
       }
       return;
@@ -818,6 +823,7 @@ class TetrisBoard {
   _lockAndClear() {
     const bossPhaseAtStart = this.bossPhase;
     this.piecesPlacedTotal += 1;
+    if (this.pieceFrames.length < 5000) this.pieceFrames.push(this.pieceAge);   // [Web版] 記録
 
     const groupId = this.nextGroupId; this.nextGroupId += 1;
     const locked = [];

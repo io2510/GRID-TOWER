@@ -192,9 +192,10 @@ function drawBoss80Stage(ctx, state) {
   if (gr80) FX.drawJumpPad(...gr80);
 }
 
-const BOSS30_BLUE = "#00f0ff", BOSS30_BLUE_DIM = "#0090c0", BOSS30_BLUE_LINE = "#aaffff";   // [本家108] 30Fの「うめるマス」(ネオンの水色)
-const BOSS30_RED = "#ff1f6e", BOSS30_RED_DIM = "#a0104a", BOSS30_RED_LINE = "#ffa0c8";      // [本家108] 30Fの「うめてはいけないマス」(ネオンの赤)
+const BOSS30_BLUE = "#00f0ff", BOSS30_BLUE_DIM = "#005266",   /* [Web版] 暗い側をもっと暗く(点滅を強く) */ BOSS30_BLUE_LINE = "#aaffff";   // [本家108] 30Fの「うめるマス」(ネオンの水色)
+const BOSS30_RED = "#ff1f6e", BOSS30_RED_DIM = "#5c0828", BOSS30_RED_LINE = "#ffa0c8";      // [本家108] 30Fの「うめてはいけないマス」(ネオンの赤)
 const BOSS30_AREA_BLINK_FRAMES = 90;
+const BOSS30_AREA_ALPHA_MIN = 0.4, BOSS30_AREA_ALPHA_MAX = 0.85;   // [Web版] 透け具合も明るさに合わせて変える(今までは 0.5 のまま)
 const BOSS70_LINE_BRIGHT = "#66ff99", BOSS70_LINE_DIM = "#1f7a40", BOSS70_LINE_BLINK_FRAMES = 120;   // [本家107]
 // [本家107] ボス戦の左の文字(大事な数字だけ)
 const BOSS_GOAL_Y = 50, BOSS_GOAL_FONT = "bold 26px 'DotGothic16', sans-serif";   // [Web版] ボス戦の左上の目標
@@ -342,7 +343,7 @@ function drawGame(ctx, state, fb, player, beam, hideFallingBlock = false, forceB
     for (let y = 0; y < MAP_HEIGHT; y++) {
       for (let x = 0; x < MAP_WIDTH; x++) {
         let pval = bossSys.puzzleMap[y][x]; if (pval === 0 || state.blockMap[y][x] >= 1) continue;
-        ctx.save(); ctx.globalAlpha = 0.5;
+        ctx.save(); ctx.globalAlpha = BOSS30_AREA_ALPHA_MIN + (BOSS30_AREA_ALPHA_MAX - BOSS30_AREA_ALPHA_MIN) * k;
         if (pval === PUZZLE_BLUE_ID) { ctx.fillStyle = blueFill; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = BOSS30_BLUE_LINE; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); }
         else if (pval === PUZZLE_RED_ID) { if (!bossSys.trapActive || blink) { ctx.fillStyle = !bossSys.trapActive ? redFill : "#ffffff"; ctx.fillRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); ctx.strokeStyle = BOSS30_RED_LINE; ctx.strokeRect(GAME_LEFT + x * GRID_SIZE + 2, GAME_TOP + y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4); } }
         ctx.restore();
@@ -580,8 +581,9 @@ function drawTitle(ctx) {
   ctx.fillStyle = "#00eeff"; ctx.font = "bold 72px 'DotGothic16', sans-serif"; ctx.textAlign = "center"; ctx.fillText("GRID TOWER", cx, 230);
   ctx.fillStyle = "#aaaacc"; ctx.font = "24px 'DotGothic16', sans-serif"; ctx.fillText("～目指せ100F～", cx, 300);
   if (typeof titleCmd === "string" && titleCmd) { ctx.fillStyle = "#667788"; ctx.font = "20px 'DotGothic16', sans-serif"; ctx.fillText(`> ${titleCmd}F  [Enter]`, cx, 335); }
-  const buttons = [["PLAY", "#22aa55", "#ffffff", "btn_play"],["100F BOSS に挑戦 (CPU対戦)", "#aa2244", "#ffffff", "btn_100f"],["HARD MODE (未実装)", "#444444", "#aaaaaa", "btn_hard"],["TUTORIAL", "#225588", "#ffffff", "btn_tutorial"],["QUIT GAME", "#444444", "#aaaaaa", "btn_quit"]];
-  if (saveState.endless_unlocked) buttons.splice(1, 0, ["ENDLESS", "#7a2ab0", "#ffffff", "btn_endless"]);   // [本家92] 100Fをクリアすると出る
+  const buttons = [["PLAY", "#22aa55", "#ffffff", "btn_play"],["HARD MODE (未実装)", "#444444", "#aaaaaa", "btn_hard"],["TUTORIAL", "#225588", "#ffffff", "btn_tutorial"],["QUIT GAME", "#444444", "#aaaaaa", "btn_quit"]];
+  // [本家92] 100Fをクリアすると出る。[Web版] 100F BOSS HARD(CPUの置く速さの制限なし)も一緒に解放(以前の「100F BOSS に挑戦」と差し替え)
+  if (saveState.endless_unlocked) buttons.splice(1, 0, ["ENDLESS", "#7a2ab0", "#ffffff", "btn_endless"], ["100F BOSS HARD", "#aa2244", "#ffffff", "btn_100f_hard"]);
   const btnW = 400, btnH = 70, gap = buttons.length > 5 ? 16 : 24, nB = buttons.length;
   const startY = (H - (nB * btnH + (nB - 1) * gap)) / 2 + 80;
   _btnRects = {};
