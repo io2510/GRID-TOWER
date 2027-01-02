@@ -7,7 +7,7 @@
 //   ・記録は Google スプレッドシート + Apps Script(ranking_gas.js)に保存する。RANKING_URL にその公開URLを入れる
 // ゲームの処理は変えない(画面の上に重ねる HTML の箱だけ)。
 // ============================================================
-const RANKING_URL = "https://script.google.com/macros/s/AKfycbxVqdAE1o6rag3CIWuSs2UfhgdESAlT38J1qBTIP4H8kh5OHka7p9m-QXSh2aNT3YK6bA/exec";   // Apps Script(ranking_gas.js)の公開URL
+const RANKING_URL = "https://script.google.com/macros/s/AKfycbySrjF_gKW-P2HKOpJvxA0OpFLlb5t53RYZkDjodKbKep7lHHcIGtvSkg6d1axkLGavOQ/exec";   // Apps Script(ranking_gas.js)の公開URL
 const RANKING_NAME_MAX = 10;
 
 (function () {
